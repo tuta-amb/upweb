@@ -1,0 +1,64 @@
+name: Build and test upweb
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+      UPWEB_OUTPUT: ${{ github.workspace }}/dist/evidence
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.x"
+      - name: Enable Yarn
+        run: corepack enable yarn
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.5.0"
+      - name: Install dependencies
+        run: yarn install --immutable
+      - name: Lint and run unit tests
+        run: |
+          yarn lint
+          yarn test:upweb
+      - name: Download Ruffle assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: yarn update-ruffle
+      - name: Build extension and static viewer
+        run: |
+          yarn build:ext
+          yarn build:viewer
+      - name: Install Chromium
+        run: yarn playwright-core install --with-deps chromium
+      - name: Test extension capture and viewer replay
+        run: |
+          yarn test:browser
+          for mode in cdn range failed-mirror; do
+            FIXTURE_CDN="$mode" node tests/viewer-browser.mjs
+          done
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          name: upweb-extension
+          path: dist/ext/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          name: rwp-na-viewer
+          path: dist/viewer/
+          if-no-files-found: error
