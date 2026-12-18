@@ -221,11 +221,16 @@ const extensionWebConfig = (env, argv) => {
 
   const copy = [
     { from: "static", to: "./" },
+    { from: "node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2", to: "fonts/" },
+    { from: "node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-600-normal.woff2", to: "fonts/" },
+    { from: "node_modules/@fontsource/ibm-plex-sans/LICENSE", to: "fonts/" },
     { from: "ruffle", to: "./ruffle/" },
   ];
 
   const entry = {
     bg: "./src/ext/bg.ts",
+    "upweb-control": "./src/upweb/control.ts",
+    "upweb-launch": "./src/upweb/launch.ts",
     popup: "./src/popup.ts",
   };
 
@@ -268,10 +273,12 @@ const embedWebConfig = (env, argv) => {
 };
 
 // ===========================================================================
-module.exports = [
-  extensionWebConfig,
-  electronWebConfig,
-  embedWebConfig,
-  electronMainConfig,
-  electronPreloadConfig,
-];
+module.exports = (env, argv) => (
+  env.extensionOnly ? [extensionWebConfig] : [
+    extensionWebConfig,
+    electronWebConfig,
+    embedWebConfig,
+    electronMainConfig,
+    electronPreloadConfig,
+  ]
+).map((configure) => configure(env, argv));

@@ -1,0 +1,26 @@
+main {
+  max-inline-size: 78rem;
+  margin-inline: auto;
+}
+#intro {
+  border: 0;
+  max-inline-size: 48rem;
+  margin-block: 8px 20px;
+  padding: 0;
+}
+#open {
+  max-inline-size: 48rem;
+}
+.entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+}
+#block {
+  min-block-size: 36px;
+}
+#replay:not(:empty) {
+  block-size: max(32rem, calc(100dvh - 10.5rem));
+  margin-block-start: 8px;
+  border: 1px solid var(--line);
+}

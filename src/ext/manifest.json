@@ -1,6 +1,6 @@
 {
-  "name": "Webrecorder ArchiveWeb.page",
-  "description": "Create high-fidelity web archives directly in your browser",
+  "name": "upweb • ArchiveWeb.page",
+  "description": "Print, archive, and save pages to Are.na",
   "version": "$VERSION",
   "permissions": [
     "debugger",
@@ -9,9 +9,12 @@
     "activeTab",
     "storage",
     "unlimitedStorage",
-    "webRequest"
+    "webRequest",
+    "scripting"
   ],
-  "content_security_policy": "script-src 'self' 'unsafe-eval'; object-src 'self'",
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  },
   "background": {
     "service_worker": "bg.js"
   },
@@ -23,18 +26,22 @@
     "default_icon": {
       "32": "$ICON"
     },
-    "default_title": "Webrecorder ArchiveWeb.page",
-    "default_popup": "popup.html"
+    "default_title": "upweb",
+    "default_popup": "upweb-launch.html"
   },
   "web_accessible_resources": [
     {
-      "resources": ["pdf/*", "ruffle/*"],
-      "matches": ["*://*/*"]
+      "resources": [
+        "pdf/*",
+        "ruffle/*"
+      ],
+      "matches": [
+        "*://*/*"
+      ]
     }
   ],
-  "host_permissions": ["*://*/*"],
-  "content_security_policy": {
-    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
-  },
+  "host_permissions": [
+    "*://*/*"
+  ],
   "manifest_version": 3
 }

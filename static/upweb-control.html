@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>upweb · Capture</title><link rel="stylesheet" href="upweb.css"><script src="upweb-control.js" defer></script></head>
+<body><header><b>upweb</b><span>PDF + WACZ → Are.na</span></header><main>
+<h1 id="title">Capture a page</h1><p id="source" class="muted"></p>
+<section id="preview" hidden><h2>01 / Cover and print preview</h2><p>Wait for the page to load, then take the 1200 × 1200 cover. It is captured before any print tweaks.</p>
+<div class="row"><button id="cover">Capture cover</button><button id="website" class="secondary">Show website</button></div>
+<div id="confirm" hidden><a id="coverPreview" target="_blank" rel="noopener">Preview the square cover</a><label><input id="styles" type="checkbox" checked> Apply automatic readability tweaks</label><p>Inspect the page. Turn off the tweaks or add your own using DevTools. Close DevTools before printing, without reloading.</p><button id="print">Confirm, export PDF and start recording</button></div></section>
+<section id="record" hidden><h2>02 / Record the original site</h2><p>The page reloads without the print tweaks. Scroll, interact or follow links in the tab. Anything recorded can be included in the upload, so avoid sensitive pages.</p><p id="pending" class="muted"></p><button id="finish">Stop recording and pack PDF</button></section>
+<section id="results" hidden><h2>03 / Save</h2><p id="bytes" class="muted"></p><div class="row"><button class="secondary" id="savePdf">Save PDF locally</button><button class="secondary" id="saveWacz">Save WACZ locally</button></div>
+<details id="publish"><summary>Upload to Are.na</summary><p class="muted">The replay link only works for blocks that can be read without a token. Upload only pages you want the destination channel’s audience to have.</p>
+<label>Channel slug or ID <input id="channel" autocomplete="off"></label><label>Are.na token with WRITE access <input id="token" type="password" autocomplete="off" spellcheck="false"></label><label><input id="remember" type="checkbox"> Save token in local extension storage</label><label><input id="silent" type="checkbox" checked> Suppress feed activity</label><button id="upload">Review destination</button></details></section>
+<details><summary>Capture settings</summary><label>Maximum packaged PDF (decimal MB) <input id="cap" type="number" min="1" max="250" step="1" value="50"></label><small>The 50 MB default is a conservative local cap, not a published Are.na PDF limit.</small><div class="row"><button class="secondary" id="prefs">Save capture settings</button></div></details>
+<p id="state" role="status" aria-live="polite"></p>
+</main></body></html>
