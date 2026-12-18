@@ -1,8 +1,8 @@
 export const API = "https://api.are.na/v3";
 export const REPLAY = "https://rwp-na.stag.lol/";
-// A configurable client guardrail, not a claim about Are.na's PDF maximum.
-export const DEFAULT_CAP = 50_000_000;
+// Decimal MB, also used to bound archive reads in the viewer.
 export const MAX_CAP = 250_000_000;
+export const DEFAULT_CAP = MAX_CAP;
 const COVER_CAP = 25_000_000;
 export const isID = (id) => /^[1-9]\d{0,14}$/.test(String(id));
 

@@ -54,6 +54,13 @@ try {
   await control
     .getByRole("heading", { name: "Readable fixture" })
     .waitFor({ timeout: 8000 });
+  const settings = control.getByText("Capture settings", { exact: true });
+  await settings.click();
+  assert.equal(
+    await control.getByLabel("Maximum packaged PDF (decimal MB)").inputValue(),
+    "250",
+  );
+  await settings.click();
   await control.getByRole("button", { name: "Capture cover" }).click();
   await control
     .getByRole("button", { name: "Confirm, export PDF and start recording" })

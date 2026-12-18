@@ -1,53 +1,66 @@
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { chromium } from "playwright-core";
-import { viewerServer } from "../viewer/server.mjs";
+import { readFile } from "node:fs/promises";
+import { createServer } from "node:http";
 
 const fixture = resolve(process.env.UPWEB_OUTPUT || "tests/fixtures");
-const capture = await Bun.file(`${fixture}/capture.json`).json();
-const pdf = await Bun.file(`${fixture}/embedded.pdf`).bytes();
-const wacz = await Bun.file(`${fixture}/archive.wacz`).bytes();
-const blockURL = "https://attachments.are.na/123/fixture.pdf";
-const metadata = {
-  upweb_version: 1,
-  wacz_start: capture.start,
-  wacz_length: capture.length,
+const capture = JSON.parse(await readFile(`${fixture}/capture.json`, "utf8"));
+const pdf = await readFile(`${fixture}/embedded.pdf`);
+const wacz = await readFile(`${fixture}/archive.wacz`);
+const filename = "9a".repeat(16) + ".pdf";
+const blockURL = `https://attachments.are.na/123/${filename}?1796987922`;
+const mirrorPath = `/arena-attachments/123/${filename}`;
+const mode = process.env.FIXTURE_CDN ?? "cdn";
+const useS3 = mode === "range";
+const s3Ranges = [];
+const cdnRanges = [];
+let capturedBlob;
+
+const types = {
+  html: "text/html",
+  js: "text/javascript",
+  css: "text/css",
+  woff2: "font/woff2",
 };
-let cdnHits = 0;
-const server = viewerServer({
-  port: 0,
-  fetcher: async (url, init) => {
-    if (String(url).startsWith("https://api.are.na/")) {
-      const id = Number(String(url).split("/").at(-1));
-      if (id === 404) return new Response("{}", { status: 404 });
-      return Response.json({
-        id,
-        title: "Fixture archive",
-        source: { url: capture.url },
-        visibility: "public",
-        state: "available",
-        type: "Attachment",
-        metadata: id === 422 ? null : metadata,
-        attachment: {
-          url: blockURL,
-          file_size: pdf.length,
-          content_type: "application/pdf",
-        },
-      });
+const server = createServer(async (req, res) => {
+  const path = new URL(req.url, "http://localhost").pathname;
+  // Optional fixed-bucket reverse proxy fixture, not part of the published site.
+  if (path === mirrorPath) {
+    s3Ranges.push(req.headers.range);
+    if (!useS3) return res.writeHead(403).end();
+    const [, first, last] = /^bytes=(\d+)-(\d+)$/.exec(req.headers.range);
+    return res
+      .writeHead(206, {
+        "Content-Range": `bytes ${first}-${last}/${pdf.length}`,
+        "Content-Length": +last - +first + 1,
+      })
+      .end(pdf.subarray(+first, +last + 1));
+  }
+  try {
+    if (!/^\/viewer\/(?:[\w.-]+\/)*[\w.-]*$/.test(path))
+      return res.writeHead(404).end();
+    const asset = path.slice("/viewer/".length) || "index.html";
+    let body = await readFile(resolve("dist/viewer", asset));
+    if (asset === "index.html" && mode !== "cdn") {
+      body = body
+        .toString()
+        .replace(
+          'name="upweb-s3-proxy" content=""',
+          'name="upweb-s3-proxy" content="/arena-attachments/"',
+        );
     }
-    assert.equal(String(url), blockURL);
-    cdnHits++;
-    if (process.env.FIXTURE_CDN === "range") {
-      const [, first, last] = /^bytes=(\d+)-(\d+)$/.exec(init.headers.Range);
-      return new Response(pdf.subarray(+first, +last + 1), {
-        status: 206,
-        headers: { "Content-Range": `bytes ${first}-${last}/${pdf.length}` },
-      });
-    }
-    return new Response(pdf);
-  },
+    res.setHeader(
+      "Content-Type",
+      types[asset.split(".").at(-1)] || "application/octet-stream",
+    );
+    res.end(body);
+  } catch {
+    res.writeHead(404).end();
+  }
 });
-const origin = server.url.href.replace(/\/$/, "");
+await new Promise((ready) => server.listen(0, "127.0.0.1", ready));
+const origin = `http://127.0.0.1:${server.address().port}/viewer/`;
 const browser = await chromium.launch({
   executablePath: process.env.CHROME || chromium.executablePath(),
   headless: true,
@@ -56,6 +69,42 @@ const browser = await chromium.launch({
 try {
   const page = await browser.newPage({
     viewport: { width: 1100, height: 800 },
+  });
+  await page.route("https://api.are.na/v3/blocks/*", async (route) => {
+    const id = Number(route.request().url().split("/").at(-1));
+    const headers = { "Access-Control-Allow-Origin": "*" };
+    if (id === 404) return route.fulfill({ status: 404, headers });
+    return route.fulfill({
+      headers,
+      json: {
+        id,
+        title: "Fixture archive",
+        source: { url: capture.url },
+        visibility: "public",
+        state: "available",
+        type: "Attachment",
+        metadata:
+          id === 422
+            ? null
+            : {
+                upweb_version: 1,
+                wacz_start: capture.start,
+                wacz_length: capture.length,
+              },
+        attachment: {
+          url: blockURL,
+          file_size: pdf.length,
+          content_type: "application/pdf",
+        },
+      },
+    });
+  });
+  await page.route(blockURL, async (route) => {
+    cdnRanges.push(route.request().headers().range);
+    return route.fulfill({
+      body: pdf,
+      headers: { "Access-Control-Allow-Origin": "*" },
+    });
   });
   page.on("pageerror", (error) => console.error("viewer:", error));
   page.on("console", (msg) => {
@@ -83,15 +132,20 @@ try {
   await page.getByLabel("Are.na block URL or ID").fill("123");
   await page.getByRole("button", { name: "Open archive" }).click();
   await page.getByText("Fixture archive", { exact: true }).first().waitFor();
-  const range = await fetch(`${origin}/archive/123.wacz`, {
-    headers: { Range: "bytes=3-7" },
-  });
-  assert.equal(range.status, 206);
-  assert.deepEqual(
-    new Uint8Array(await range.arrayBuffer()),
-    wacz.subarray(3, 8),
-  );
-  if (process.env.FIXTURE_CDN !== "range") assert.equal(cdnHits, 1);
+  capturedBlob = await page
+    .locator("replay-web-page")
+    .evaluate(async (player) => {
+      const blob = await (
+        await fetch(player.getAttribute("source"))
+      ).arrayBuffer();
+      return Array.from(new Uint8Array(blob));
+    });
+  assert.deepEqual(Buffer.from(capturedBlob), wacz);
+  const expected = [
+    `bytes=${capture.start}-${capture.start + capture.length - 1}`,
+  ];
+  assert.deepEqual(s3Ranges, mode === "cdn" ? [] : expected);
+  assert.deepEqual(cdnRanges, useS3 ? [] : expected);
   const deadline = Date.now() + 15_000;
   while (
     Date.now() < deadline &&
@@ -105,7 +159,7 @@ try {
       }),
     ).catch(() => false))
   )
-    await Bun.sleep(100);
+    await new Promise((done) => setTimeout(done, 100));
   assert(
     await Promise.any(
       page.frames().map(async (f) => {
@@ -119,9 +173,7 @@ try {
   );
   await page.screenshot({ path: `${fixture}/viewer-replay.png` });
   console.log(
-    `Bun + ReplayWeb.page: landing, two error states, URL/ID, virtual range, and actual replay passed (${
-      process.env.FIXTURE_CDN ?? "200 CDN fallback"
-    }; ${cdnHits} attachment request(s)).`,
+    `Static ReplayWeb.page: landing, two error states, URL/ID, exact WACZ, and actual replay passed (${s3Ranges.length} S3 request(s), ${cdnRanges.length} attachments.are.na request(s)).`,
   );
 } catch (err) {
   const page = browser.contexts()[0].pages()[0];
@@ -134,5 +186,5 @@ try {
   throw err;
 } finally {
   await browser.close();
-  server.stop(true);
+  await new Promise((done) => server.close(done));
 }

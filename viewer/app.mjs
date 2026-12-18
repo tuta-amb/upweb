@@ -1,6 +1,11 @@
+import { openArchive } from "./archive.mjs";
+
 const $ = (id) => document.getElementById(id);
 const isID = (value) => /^[1-9]\d{0,14}$/.test(value);
-let active;
+const proxy = document
+  .querySelector('meta[name="upweb-s3-proxy"]')
+  ?.content.trim();
+let active, objectURL;
 
 function identify(input) {
   const candidate = input.trim();
@@ -24,6 +29,8 @@ function status(message, error = false) {
 async function load() {
   active?.abort();
   $("replay").replaceChildren();
+  if (objectURL) URL.revokeObjectURL(objectURL);
+  objectURL = null;
   $("intro").hidden = false;
   const hash = location.hash.slice(1);
   if (!hash) return status("");
@@ -34,19 +41,22 @@ async function load() {
   active = request;
   status("Checking the block and archive…");
   try {
-    const r = await fetch(`/api/block/${hash}`, { signal: request.signal });
-    const info = await r.json();
-    if (!r.ok)
-      throw new Error(info.error ?? "The archive could not be opened.");
+    const { title, source, archive } = await openArchive(hash, {
+      signal: request.signal,
+      proxy,
+    });
+    request.signal.throwIfAborted();
+    objectURL = URL.createObjectURL(archive);
     const player = document.createElement("replay-web-page");
-    player.setAttribute("source", `${location.origin}/archive/${hash}.wacz`);
-    if (info.source) player.setAttribute("url", info.source);
+    player.setAttribute("source", `${objectURL}#archive.wacz`);
+    if (source) player.setAttribute("url", source);
     player.setAttribute("sandbox", "");
-    player.setAttribute("replayBase", "/replay/");
+    player.setAttribute("replayBase", "./replay/");
+    player.setAttribute("noCache", "");
     player.setAttribute("hideMetadataSidebar", "");
     $("replay").append(player);
     $("intro").hidden = true;
-    status(info.title);
+    status(title);
   } catch (error) {
     if (!request.signal.aborted) status(error.message, true);
   }

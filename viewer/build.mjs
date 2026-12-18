@@ -7,10 +7,19 @@ await Promise.all(
     mkdir(new URL(path, dest), { recursive: true }),
   ),
 );
+const result = await Bun.build({
+  entrypoints: [new URL("viewer/app.mjs", root).pathname],
+  naming: "app.js",
+  outdir: dest.pathname,
+  target: "browser",
+  minify: true,
+});
+if (!result.success)
+  throw new AggregateError(result.logs, "Viewer bundle failed");
+
 const assets = {
   "viewer/index.html": "index.html",
   "viewer/viewer.css": "viewer.css",
-  "viewer/app.mjs": "app.mjs",
   "static/upweb.css": "upweb.css",
   "node_modules/replaywebpage/ui.js": "replay/ui.js",
   "node_modules/replaywebpage/sw.js": "replay/sw.js",
