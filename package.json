@@ -96,7 +96,7 @@
     "format": "prettier --write ./",
     "build:ext": "webpack --mode production --env extensionOnly",
     "build:ext:dev": "webpack --mode development --env extensionOnly",
-    "build:viewer": "node viewer/build.mjs",
+    "build:viewer": "bun viewer/build.mjs",
     "test:upweb": "node --test tests/*.test.mjs",
     "test:browser": "node tests/browser.mjs"
   },

@@ -1,6 +1,6 @@
 # upweb
 
-An [ArchiveWeb.page](https://github.com/webrecorder/archiveweb.page) fork that saves a readable PDF, a 1200 × 1200 cover, and a replayable WACZ as one Are.na file block. `rwp-na` is the companion Bun app; it uses [ReplayWeb.page](https://replayweb.page/docs/embedding/) without a fork.
+An [ArchiveWeb.page](https://github.com/webrecorder/archiveweb.page) fork that saves a readable PDF, a 1200 × 1200 cover, and a replayable WACZ as one Are.na file block. `rwp-na` is the companion static site; it uses [ReplayWeb.page](https://replayweb.page/docs/embedding/) without a fork.
 
 AI slop disclaimer: AI-assisted code. Test on a disposable page/channel before relying on it for anything important. Based on ArchiveWeb.page 0.17.3 (`2241bc794c616ed2c8ccf8a841455ba02654da65`); the upstream license and git history are retained. [Original project documentation](https://archiveweb.page/).
 
@@ -20,7 +20,7 @@ yarn build:ext
 
 ### Are.na limits and checks
 
-The [official guide](https://help.are.na/docs/getting-started/blocks/adding-blocks) gives a 25 MB image cap and a 250 MB video cap. It doesn't publish a PDF limit for Premium or Plus Plus. The extension checks the final package against a conservative local cap of **50,000,000 bytes by default**, adjustable in Capture settings, and checks the cover against 25 MB. The configurable ceiling is also a local guardrail, not a vendor promise. If the package is too large, save the separate files or reduce the capture. No live upload was performed during development.
+The [official guide](https://help.are.na/docs/getting-started/blocks/adding-blocks) gives a 25 MB image cap and a 250 MB video cap. The extension defaults to **250 MB (250,000,000 bytes)** for packaged PDFs and checks the cover against 25 MB. You can set a lower PDF cap in Capture settings; saved settings are kept. The official guide does not list the PDF cap. If the package is too large, save the separate files or reduce the capture. No live upload was performed during development.
 
 The [v3 block schema](https://api.are.na/v3/openapi.json) supports title, original source URL and title, a custom cover (paid accounts), and scalar block metadata. The extension uses Are.na's [presign and PUT workflow](https://www.are.na/developers/explore/upload/post-presign). It creates one file block with the page title and source URL, hostname as the source title, the square cover, and:
 
@@ -32,18 +32,22 @@ The [v3 block schema](https://api.are.na/v3/openapi.json) supports title, origin
 
 An HTTP range is `bytes=start-(start+length-1)`. The PDF contains a named `archive.wacz` embedded-file stream with no `/Filter`. The extension checks every byte at the reported offset against the original before upload. It then sets the block description to `View the full web archive in your browser [here](https://rwp-na.stag.lol/#<block ID>)`. Changing/re-exporting the PDF invalidates the recorded offsets. Use the original attachment URL, not a rendered PDF preview.
 
-## Run rwp-na
-
-From the repo root:
+## Host rwp-na
 
 ```sh
 bun viewer/build.mjs
-HOST=127.0.0.1 PORT=3000 bun viewer/server.mjs
 ```
 
-Put it behind HTTPS at `rwp-na.stag.lol`; service workers also work on localhost. Keep this on a dedicated replay origin with no unrelated apps, tokens, or authenticated cookies. The Bun app serves the ReplayWeb.page assets locally. It fetches only unauthenticated, public Are.na blocks, and accepts PDF attachments only from `attachments.are.na`. Private blocks aren't supported by the public viewer. No client token belongs on the server. Source links in recorded pages may still open external sites.
+Serve `dist/viewer/` as static files over HTTPS at `rwp-na.stag.lol` (localhost also works for testing). Bun is only needed to build. Preserve the `replay/` directory and serve `.js` files with a JavaScript MIME type so ReplayWeb.page can register its service worker. Keep the viewer on a dedicated origin with no unrelated apps, tokens, or authenticated cookies. No application server, token, CORS proxy, or SPA rewrite is required. Replay only works with public Are.na blocks, and links in captured pages may open external sites.
 
-The browser loads a virtual `.wacz` endpoint. The server translates its requests into exact byte ranges on the Are.na PDF. If the CDN responds with `206`, it streams only the requested bytes. If it ignores the Range header and responds with `200` (observed on actual Are.na attachments), the server reads up to the end of the embedded archive and keeps only those WACZ bytes in a bounded, short-lived in-memory cache. That fallback costs the PDF prefix and archive over the wire; it is not a range-only download. The viewer reports missing/private blocks, missing archives, invalid byte offsets and pending attachment processing. DNS and deployment are not part of the repo.
+The browser fetches the Are.na block, asks for the exact WACZ byte range from `attachment.url`, and opens those bytes locally in ReplayWeb.page. If `attachments.are.na` returns `200` instead of `206`, the browser reads through the WACZ's end, cancels the remaining stream, and keeps only the archive. The PDF prefix must still be transferred in this case. Replay does not require any more PDF requests.
+
+### Optional S3 range path
+
+The same public PDFs are available at `https://s3.amazonaws.com/arena-attachments/<block-id>/<hash>.pdf`. S3 returned correct `206` ranges in testing but did not allow cross-origin browser reads. To use S3, optionally add a fixed same-origin reverse-proxy route to the static host's existing proxy:
+
+- Forward `GET /arena-attachments/<block-id>/<hash>.pdf` to the same path on `https://s3.amazonaws.com`. Use the AWS upstream Host/SNI, preserve `Range`, return `206` and `Content-Range` as-is, and forward no cookies or authorization. Limit the route to numeric block IDs and 32-hex-digit PDF names. This is not a general-purpose proxy.
+- In the published `index.html`, set `<meta name="upweb-s3-proxy" content="/arena-attachments/" />`. Leave the content empty for a plain static host. The viewer removes the attachment cache-buster when it requests the S3 mirror and falls back to the original CDN URL if the mirror fails or returns an invalid range.
 
 ## Verify locally without an upload
 
@@ -53,9 +57,10 @@ yarn playwright-core install chromium
 export UPWEB_OUTPUT="$PWD/dist/evidence"
 yarn test:browser
 bun viewer/build.mjs
-bun tests/viewer-browser.mjs
-FIXTURE_CDN=range bun tests/viewer-browser.mjs
+node tests/viewer-browser.mjs
+FIXTURE_CDN=range node tests/viewer-browser.mjs
+FIXTURE_CDN=failed-mirror node tests/viewer-browser.mjs
 qpdf --check "$UPWEB_OUTPUT/embedded.pdf"
 ```
 
-The browser test runs the real extension against a local test site and saves the cover, PDF, WACZ and byte-range manifest. The Bun test presents that PDF as a fixture Are.na attachment and checks that ReplayWeb.page actually renders the recording when the fixture CDN honors or ignores Range. The tests do not upload or write any real Are.na block.
+The browser test runs the real extension against a local test site and saves the cover, PDF, WACZ and byte-range manifest. The static viewer test uses that PDF as a fixture Are.na attachment. It checks byte equality and real ReplayWeb.page rendering with the exact S3 range, direct CDN `200`, and CDN fallback after S3 fails. The tests do not upload or write any real Are.na block.
