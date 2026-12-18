@@ -11,6 +11,7 @@
   "author": "Webrecorder Software",
   "license": "AGPL-3.0-or-later",
   "dependencies": {
+    "@fontsource/ibm-plex-sans": "5.2.8",
     "@fortawesome/fontawesome-free": "^5.13.0",
     "@ipld/car": "^5.3.2",
     "@ipld/unixfs": "^3.0.0",
@@ -27,9 +28,10 @@
     "keyword-mark-element": "^0.1.2",
     "node-fetch": "2.6.7",
     "p-queue": "^8.0.1",
+    "pdf-lib": "1.17.1",
     "pdfjs-dist": "2.2.228",
     "pretty-bytes": "^5.6.0",
-    "replaywebpage": "^2.5.6",
+    "replaywebpage": "2.5.6",
     "stream-browserify": "^3.0.0",
     "tsconfig-paths-webpack-plugin": "^4.1.0",
     "unused-filename": "^4.0.1",
@@ -55,6 +57,7 @@
     "eslint-plugin-wc": "^2.0.4",
     "generate-json-webpack-plugin": "^2.0.0",
     "mini-css-extract-plugin": "^2.3.0",
+    "playwright-core": "1.58.2",
     "prettier": "^3.1.1",
     "raw-loader": "^4.0.2",
     "sass": "^1.77.6",
@@ -90,7 +93,12 @@
     "dist-dev": "yarn run build-dev && yarn run pack",
     "release": "yarn run build && electron-builder --publish always",
     "lint": "eslint ./src/ webpack.config.js",
-    "format": "prettier --write ./"
+    "format": "prettier --write ./",
+    "build:ext": "webpack --mode production --env extensionOnly",
+    "build:ext:dev": "webpack --mode development --env extensionOnly",
+    "build:viewer": "node viewer/build.mjs",
+    "test:upweb": "node --test tests/*.test.mjs",
+    "test:browser": "node tests/browser.mjs"
   },
   "build": {
     "afterSign": "build/notarize.js",

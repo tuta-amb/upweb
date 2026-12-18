@@ -37,5 +37,5 @@
     "paths": { "@/*": ["./*"] },
     "lib": ["dom", "dom.iterable", "webworker", "esnext", "webworker.iterable"]
   },
-  "include": ["src/**/*.ts", "src/**/*.d.ts", "src/**/*.js"]
+  "include": ["src/**/*.ts", "src/**/*.d.ts", "src/**/*.js", "src/**/*.d.mts"]
 }

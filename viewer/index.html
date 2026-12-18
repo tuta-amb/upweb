@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>rwp-na · Replay an Are.na archive</title>
+    <link rel="stylesheet" href="/upweb.css" />
+    <link rel="stylesheet" href="/viewer.css" />
+    <script src="/replay/ui.js" defer></script>
+    <script src="/app.mjs" type="module"></script>
+  </head>
+  <body>
+    <header><b>rwp-na</b><span>Are.na web archive viewer</span></header>
+    <main>
+      <section id="intro">
+        <h1>Replay an Are.na archive</h1>
+        <p>
+          upweb saves a readable PDF and the original site capture in one Are.na
+          block. The WACZ is a normal PDF attachment stored as raw bytes. The
+          block records where it starts and how long it is, so ReplayWeb.page
+          can load the archive out of the PDF.
+        </p>
+      </section>
+      <form id="open">
+        <label for="block">Are.na block URL or ID</label>
+        <div class="entry">
+          <input
+            id="block"
+            name="block"
+            placeholder="https://www.are.na/block/123456"
+            autocomplete="off"
+            required
+          /><button type="submit">Open archive</button>
+        </div>
+      </form>
+      <p role="status" aria-live="polite" id="state"></p>
+      <div id="replay"></div>
+    </main>
+  </body>
+</html>

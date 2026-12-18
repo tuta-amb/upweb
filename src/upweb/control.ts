@@ -1,0 +1,464 @@
+import { arena, blockPayload, checkSize, DEFAULT_CAP, isID } from "./arena.mjs";
+import { embedArchive } from "./pdf.mjs";
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
+  document.getElementById(id)! as T;
+const input = (id: string) => $<HTMLInputElement>(id);
+const tab = Number(new URLSearchParams(location.search).get("tab"));
+const debuggee = { tabId: tab };
+const decoder = (data: string): Uint8Array =>
+  (
+    Uint8Array as Uint8ArrayConstructor & {
+      fromBase64(data: string): Uint8Array;
+    }
+  ).fromBase64(data);
+const css = `
+  @media screen, print {
+    html { scroll-behavior: auto !important; }
+    :where(article, main) { min-inline-size: 0 !important; overflow-wrap: anywhere; }
+    :where(article img, main img, article video, main video) { max-inline-size: 100%; }
+  }
+  @media print {
+    html, body { overflow: visible !important; block-size: auto !important; }
+    :where(article, main) { max-inline-size: none !important; inline-size: auto !important; overflow: visible !important; }
+    :where(nav, [role="navigation"], [role="banner"], [role="dialog"], [aria-modal="true"], [role="complementary"]) { display: none !important; }
+    * { position: static !important; }
+    :where(h1, h2, h3, h4) { break-after: avoid; }
+    :where(p, li) { orphans: 3; widows: 3; }
+    pre { white-space: pre-wrap !important; }
+  }
+`;
+const cssInjection = { target: { tabId: tab }, css, origin: "USER" };
+let source: { title: string; url: string; domain: string };
+let cover: Blob | undefined;
+let pdf: Uint8Array | undefined;
+let wacz: Uint8Array | undefined;
+let packaged: Awaited<ReturnType<typeof embedArchive>> | undefined;
+let collection = "";
+let injected = false;
+let busy = false;
+let trackTimer: number | undefined;
+let blockID: number | undefined;
+let createUncertain = false;
+let reviewed:
+  | {
+      channelId: number;
+      label: string;
+      slug: string;
+      token: string;
+      silent: boolean;
+    }
+  | undefined;
+
+function status(text: string, error = false) {
+  $("state").textContent = text;
+  $("state").toggleAttribute("data-error", error);
+}
+
+function bind(id: string, fn: () => Promise<void> | void) {
+  const button = $<HTMLButtonElement>(id);
+  button.onclick = async () => {
+    if (busy) return;
+    busy = true;
+    button.disabled = true;
+    try {
+      await fn();
+    } catch (error) {
+      status(error instanceof Error ? error.message : String(error), true);
+    } finally {
+      busy = false;
+      button.disabled = false;
+    }
+  };
+}
+
+async function debuggerRun<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    await chrome.debugger.attach(debuggee, "1.3");
+  } catch {
+    throw new Error(
+      "Chrome could not attach. Close DevTools on the capture tab, then try again.",
+    );
+  }
+  try {
+    return await fn();
+  } finally {
+    await chrome.debugger.detach(debuggee).catch(() => {});
+  }
+}
+
+async function checkTab() {
+  const current = await chrome.tabs.get(tab);
+  if (current.url !== source.url)
+    throw new Error("The page changed. Open a new capture for this page.");
+}
+
+async function setStyles(enabled: boolean) {
+  if (injected === enabled) return;
+  await checkTab();
+  const method = enabled ? "insertCSS" : "removeCSS";
+  await chrome.scripting[method](cssInjection);
+  injected = enabled;
+}
+
+async function rec(upweb: "start" | "stop" | "status") {
+  const result = await chrome.runtime.sendMessage({
+    upweb,
+    tab,
+    coll: collection,
+    title: source.title,
+  });
+  if (!result || result.error)
+    throw new Error(result?.error ?? "ArchiveWeb.page did not respond.");
+  return result;
+}
+
+const filename = () =>
+  (source.title
+    .normalize("NFKD")
+    .replace(/[^a-z\d]+/gi, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 90) || "web-archive") + ".pdf";
+const cap = () => Number(input("cap").value) * 1_000_000;
+const mb = (n: number) => `${(n / 1e6).toFixed(2)} MB`;
+
+function download(blob: Blob, name: string) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+}
+
+bind("website", async () => {
+  const current = await chrome.tabs.get(tab);
+  await chrome.windows.update(current.windowId, { focused: true });
+  await chrome.tabs.update(tab, { active: true });
+});
+
+bind("cover", async () => {
+  if (injected) await setStyles(false);
+  await checkTab();
+  status("Capturing the 1200 × 1200 cover…");
+  const png = await debuggerRun(async () => {
+    const send = (method: string, params = {}) =>
+      chrome.debugger.sendCommand(debuggee, method, params);
+    await send("Emulation.setDeviceMetricsOverride", {
+      width: 1200,
+      height: 1200,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    try {
+      await send("Runtime.evaluate", {
+        expression:
+          "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))",
+        awaitPromise: true,
+      });
+      return (
+        await send("Page.captureScreenshot", {
+          format: "png",
+          fromSurface: true,
+          captureBeyondViewport: false,
+        })
+      ).data as string;
+    } finally {
+      await send("Emulation.clearDeviceMetricsOverride");
+    }
+  });
+  cover = new Blob([decoder(png)], { type: "image/png" });
+  const link = $<HTMLAnchorElement>("coverPreview");
+  if (link.href.startsWith("blob:")) URL.revokeObjectURL(link.href);
+  link.href = URL.createObjectURL(cover);
+  await setStyles(input("styles").checked);
+  $("confirm").hidden = false;
+  status("Cover captured. Check the print tweaks and confirm when ready.");
+});
+
+input("styles").onchange = async () => {
+  if (busy) {
+    input("styles").checked = injected;
+    return;
+  }
+  busy = true;
+  try {
+    await setStyles(input("styles").checked);
+    status(injected ? "Automatic tweaks are on." : "Automatic tweaks are off.");
+  } catch (error) {
+    input("styles").checked = injected;
+    status(String(error), true);
+  } finally {
+    busy = false;
+  }
+};
+
+bind("print", async () => {
+  if (!cover) throw new Error("Capture the cover first.");
+  await checkTab();
+  status("Printing this version of the page…");
+  await setStyles(input("styles").checked);
+  pdf = await debuggerRun(async () => {
+    const result = await chrome.debugger.sendCommand(
+      debuggee,
+      "Page.printToPDF",
+      {
+        printBackground: true,
+        preferCSSPageSize: true,
+        generateTaggedPDF: true,
+        generateDocumentOutline: true,
+      },
+    );
+    return decoder(result.data);
+  });
+  await setStyles(false);
+  status("Starting ArchiveWeb.page and reloading the original site…");
+  collection = (await rec("start")).coll;
+  $("preview").hidden = true;
+  $("record").hidden = false;
+  status("Recording is on. Capture the pages and interactions you want.");
+  trackTimer = window.setInterval(async () => {
+    try {
+      const { running, pending } = await rec("status");
+      $("pending").textContent = running
+        ? `${running} recording tab(s) · ${pending} pending request(s)`
+        : "Recorder stopped or disconnected. You can still export the capture so far.";
+    } catch {
+      $("pending").textContent = "Recorder status unavailable.";
+    }
+  }, 2000);
+});
+
+bind("finish", async () => {
+  if (!pdf || !collection) throw new Error("No capture is active.");
+  status("Stopping recording and exporting WACZ…");
+  await rec("stop");
+  clearInterval(trackTimer);
+  const response = await fetch(
+    `./w/api/c/${encodeURIComponent(collection)}/dl?format=wacz&pages=all`,
+    { cache: "no-store" },
+  );
+  if (!response.ok)
+    throw new Error(
+      `WACZ export returned HTTP ${response.status}. The recording remains in ArchiveWeb.page.`,
+    );
+  wacz = new Uint8Array(await response.arrayBuffer());
+  $("record").hidden = true;
+  $("results").hidden = false;
+  await pack();
+});
+
+async function pack() {
+  if (!pdf || !wacz) return;
+  packaged = undefined;
+  try {
+    checkSize(pdf.length, wacz.length, cap());
+  } catch (error) {
+    $("bytes").textContent = `PDF ${mb(pdf.length)} + WACZ ${mb(
+      wacz.length,
+    )}. Both are available locally.`;
+    throw error;
+  }
+  status("Adding the raw WACZ stream to the PDF…");
+  packaged = await embedArchive(pdf, wacz);
+  checkSize(packaged.bytes.length, 0, cap());
+  $("bytes").textContent = `${mb(packaged.bytes.length)} PDF · ${mb(
+    packaged.length,
+  )} WACZ · starts at byte ${packaged.start.toLocaleString()}`;
+  status("Ready to save locally or upload to Are.na.");
+}
+
+bind("savePdf", async () => {
+  if (!packaged) {
+    try {
+      await pack();
+    } catch (error) {
+      if (pdf)
+        download(
+          new Blob([pdf], { type: "application/pdf" }),
+          filename().replace(".pdf", "-without-archive.pdf"),
+        );
+      throw error;
+    }
+  }
+  if (packaged)
+    download(
+      new Blob([packaged.bytes], { type: "application/pdf" }),
+      filename(),
+    );
+});
+bind("saveWacz", () => {
+  if (wacz)
+    download(
+      new Blob([wacz], { type: "application/wacz" }),
+      filename().replace(/pdf$/, "wacz"),
+    );
+});
+
+async function confirmUpload() {
+  if (createUncertain)
+    throw new Error(
+      "The last create request did not confirm a block ID. Check the destination channel before trying a new capture.",
+    );
+  const token = input("token").value.trim();
+  const slug = input("channel").value.trim();
+  const silent = input("silent").checked;
+  if (!token) throw new Error("Enter an Are.na token with WRITE access.");
+  if (!/^[a-z0-9][a-z0-9_-]{0,239}$/i.test(slug))
+    throw new Error("Enter an Are.na channel slug or ID.");
+  const account = arena(token);
+  const button = $<HTMLButtonElement>("upload");
+  const prefs = {
+    upwebChannel: slug,
+    upwebCap: cap(),
+    upwebSilent: silent,
+    upwebStyles: input("styles").checked,
+  };
+  await chrome.storage.local.set(prefs);
+  if (input("remember").checked)
+    await chrome.storage.local.set({ upwebToken: token });
+  else await chrome.storage.local.remove("upwebToken");
+  if (blockID) {
+    await account.linkBlock(blockID);
+    await verifyUpload(account, blockID);
+    return;
+  }
+  if (
+    !reviewed ||
+    reviewed.slug !== slug ||
+    reviewed.token !== token ||
+    reviewed.silent !== silent
+  ) {
+    const destination = await account.getChannel(slug);
+    if (!isID(destination.id))
+      throw new Error("Are.na did not return the destination channel ID.");
+    const label = `${destination.title} (${
+      destination.visibility ?? "visibility unknown"
+    })`;
+    reviewed = { channelId: destination.id, label, slug, token, silent };
+    button.textContent = "Confirm upload";
+    status(
+      `Upload to ${label}? Confirm only if this is the audience you want.`,
+    );
+    return;
+  }
+  if (!packaged) await pack();
+  if (!packaged || !cover) throw new Error("Prepare a PDF and cover first.");
+  const current = await account.getChannel(slug);
+  if (
+    current.id !== reviewed.channelId ||
+    `${current.title} (${current.visibility ?? "visibility unknown"})` !==
+      reviewed.label
+  ) {
+    reviewed = undefined;
+    button.textContent = "Review destination";
+    throw new Error(
+      "The destination changed. Review it again before uploading.",
+    );
+  }
+  status("Uploading PDF and cover…");
+  const { bytes, start, length } = packaged;
+  const [value, coverURL] = await account.uploadAssets(
+    new Blob([bytes], { type: "application/pdf" }),
+    cover,
+    filename(),
+    cap(),
+  );
+  status("Creating the Are.na block…");
+  const payload = blockPayload({
+    ...source,
+    channel: String(reviewed.channelId),
+    silent,
+    value,
+    cover: coverURL,
+    start,
+    length,
+  });
+  createUncertain = true;
+  const block = await account.createBlock(payload);
+  if (!isID(block.id))
+    throw new Error(
+      "Are.na did not return a block ID. Check the channel before retrying.",
+    );
+  blockID = block.id;
+  createUncertain = false;
+  button.textContent = "Retry adding replay link";
+  status(`Created block ${blockID}. Adding its replay link…`);
+  try {
+    await account.linkBlock(blockID);
+  } catch (error) {
+    throw new Error(
+      `Block ${blockID} exists, but setting the replay link failed: ${String(
+        error,
+      )}. Retry the link without creating a new block.`,
+    );
+  }
+  await verifyUpload(account, blockID);
+}
+
+async function verifyUpload(account: ReturnType<typeof arena>, id: number) {
+  status(`Checking Are.na block ${id}…`);
+  const block = await account.getBlock(id);
+  if (
+    block.metadata?.wacz_start !== packaged?.start ||
+    block.metadata?.wacz_length !== packaged?.length
+  ) {
+    throw new Error(
+      `Block ${id} exists, but Are.na did not echo the archive range. Inspect the block before retrying.`,
+    );
+  }
+  $("upload").hidden = true;
+  status(
+    block.state === "available"
+      ? `Saved block ${id}.`
+      : `Saved block ${id}. Are.na is still processing the attachment.`,
+  );
+  const link = document.createElement("a");
+  link.href = `https://www.are.na/block/${id}`;
+  link.target = "_blank";
+  link.rel = "noopener";
+  link.textContent = "Open block";
+  $("state").append(" ", link);
+}
+bind("upload", confirmUpload);
+bind("prefs", async () => {
+  checkSize(0, 0, cap());
+  await chrome.storage.local.set({
+    upwebCap: cap(),
+    upwebStyles: input("styles").checked,
+  });
+  status("Capture settings saved.");
+});
+
+async function init() {
+  if (!Number.isSafeInteger(tab) || tab < 1)
+    throw new Error("Open upweb from the toolbar on the page to archive.");
+  const target = await chrome.tabs.get(tab);
+  const url = new URL(target.url ?? "");
+  if (!["http:", "https:"].includes(url.protocol))
+    throw new Error("Only HTTP and HTTPS pages can be captured.");
+  source = {
+    title: target.title?.trim() || url.hostname,
+    url: url.href,
+    domain: url.hostname,
+  };
+  $("title").textContent = source.title;
+  $("source").textContent = source.url;
+  await chrome.storage.local.setAccessLevel({
+    accessLevel: "TRUSTED_CONTEXTS",
+  });
+  const prefs = await chrome.storage.local.get({
+    upwebChannel: "",
+    upwebCap: DEFAULT_CAP,
+    upwebSilent: true,
+    upwebStyles: true,
+    upwebToken: "",
+  });
+  input("channel").value = prefs.upwebChannel;
+  input("cap").value = String(prefs.upwebCap / 1e6);
+  input("styles").checked = prefs.upwebStyles;
+  input("silent").checked = prefs.upwebSilent;
+  input("token").value = prefs.upwebToken;
+  input("remember").checked = !!prefs.upwebToken;
+  $("preview").hidden = false;
+}
+void init().catch((error) => status(String(error), true));

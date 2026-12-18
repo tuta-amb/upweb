@@ -305,7 +305,9 @@ function isValidUrl(url) {
 // ===========================================================================
 chrome.runtime.onMessage.addListener(
   // @ts-expect-error - TS7006 - Parameter 'message' implicitly has an 'any' type.
-  async (message /*sender, sendResponse*/) => {
+  (message /*sender, sendResponse*/) => {
+    if (message.upweb) return;
+    void (async () => {
     switch (message.msg) {
       case "startNew":
         newRecUrl = message.url;
@@ -324,8 +326,36 @@ chrome.runtime.onMessage.addListener(
         }
         break;
     }
+    })();
   },
 );
+
+// Keep the upstream recorder alive in the extension worker while the user browses.
+chrome.runtime.onMessage.addListener((message: { upweb?: string; tab: number; title?: string; coll?: string }, sender: { url?: string }, reply: (out: object) => void) => {
+  if (!message.upweb || !sender.url?.startsWith(chrome.runtime.getURL("upweb-control.html?"))) return;
+  void captureCommand(message).then(reply, (error: unknown) => reply({ error: error instanceof Error ? error.message : String(error) }));
+  return true;
+});
+
+async function captureCommand({ upweb, tab, title, coll }: { upweb?: string; tab: number; title?: string; coll?: string }) {
+  if (!Number.isInteger(tab) || tab < 1) throw new Error("Invalid capture tab.");
+  if (upweb === "start") {
+    if (self.recorders[tab]?.running) throw new Error("This tab is already recording.");
+    const { name } = await collLoader.initNewColl({ title: title || "upweb capture" });
+    const error = await startRecorder(tab, { collId: name, autorun: false });
+    if (error) throw error;
+    return { coll: name };
+  }
+  if (upweb === "status" || upweb === "stop") {
+    const recorders = Object.values(self.recorders) as (BrowserRecorder & { collId: string; numPending?: number })[];
+    const related = recorders.filter((rec) => rec.collId === coll && rec.running);
+    if (upweb === "status") return { running: related.length, pending: related.reduce((n, rec) => n + (rec.numPending || 0), 0) };
+    // Popup/tab-followed recordings can share this collection. Stop all of them.
+    for (const rec of related) await rec.detach();
+    return { stopped: true };
+  }
+  throw new Error("Unknown upweb action.");
+}
 
 // ===========================================================================
 async function disableCSPForTab(tabId: string) {
