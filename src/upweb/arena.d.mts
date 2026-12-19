@@ -13,7 +13,21 @@ export function blockPayload(payload: {
   start: number;
   length: number;
 }): object;
+export type ChannelSuggestion = {
+  slug: string;
+  title: string;
+  visibility?: string;
+  owner?: string;
+  owned: boolean;
+};
 export function arena(token: string): {
+  suggestChannels(
+    query: string,
+    signal?: AbortSignal,
+  ): Promise<{
+    items: ChannelSuggestion[];
+    ownedOnly: boolean;
+  }>;
   getChannel(
     slug: string,
   ): Promise<{ id: number; title: string; visibility: string }>;

@@ -79,3 +79,80 @@ test("creates a file block with custom metadata and updates its description sepa
   assert.equal(calls[4].body.description, replayDescription(314));
   assert.throws(() => checkSize(1000, 2001, 3000), /exceeds/);
 });
+
+const own = { type: "User", id: 31, name: "Fixture user" };
+const other = { type: "Group", id: 31, name: "Same numeric ID" };
+const channel = (id, slug, title, owner, visibility = "public") => ({
+  id,
+  slug,
+  title,
+  owner,
+  visibility,
+  type: "Channel",
+  state: "available",
+});
+
+test("channel suggestions prioritize owned private matches across pages and deduplicate search results", async () => {
+  const mine = channel(7, "ecru-archives", "Écru Archives", own, "private");
+  const theirs = channel(8, "other-archive", "Other Archive", other);
+  const remoteOwned = channel(9, "remote-archive", "Remote Archive", own);
+  const meURLs = [];
+  const api = arena("fixture-secret", async (url, init) => {
+    const { pathname, searchParams } = new URL(url);
+    assert.equal(init.method, "GET");
+    assert.equal(init.headers.Authorization, "Bearer fixture-secret");
+    if (pathname === "/v3/me") {
+      meURLs.push(url);
+      return Response.json(own);
+    }
+    if (pathname === "/v3/users/31/contents") {
+      assert.equal(searchParams.get("type"), "Channel");
+      return searchParams.get("page") === "1"
+        ? Response.json({
+            data: [theirs, { ...mine, state: "deleted" }],
+            meta: { next_page: 2 },
+          })
+        : Response.json({ data: [mine], meta: { next_page: null } });
+    }
+    assert.equal(pathname, "/v3/search");
+    assert.equal(searchParams.get("type"), "Channel");
+    assert.equal(searchParams.get("query"), "ecru arch");
+    return Response.json({ data: [theirs, remoteOwned, mine, theirs] });
+  });
+  const { items, ownedOnly } = await api.suggestChannels("ecru arch");
+  assert.equal(ownedOnly, false);
+  assert.deepEqual(
+    items.map(({ slug, owned }) => [slug, owned]),
+    [
+      ["ecru-archives", true],
+      ["remote-archive", true],
+      ["other-archive", false],
+    ],
+  );
+  assert.equal(items[0].visibility, "private");
+  await api.suggestChannels("");
+  assert.equal(meURLs.length, 1);
+});
+
+test("owned suggestions still work if site-wide search rejects a non-Premium account", async () => {
+  let searches = 0;
+  const api = arena("fixture-secret", async (url) => {
+    const { pathname } = new URL(url);
+    if (pathname.endsWith("/me")) return Response.json(own);
+    if (pathname.endsWith("/contents"))
+      return Response.json({
+        data: [channel(4, "documents", "Documents", own)],
+      });
+    assert.equal(pathname, "/v3/search");
+    searches++;
+    return new Response(null, { status: 403 });
+  });
+  const suggestions = await api.suggestChannels("doc");
+  assert.equal(suggestions.ownedOnly, true);
+  assert.equal(suggestions.items[0].slug, "documents");
+  assert.deepEqual(await api.suggestChannels("no match"), {
+    items: [],
+    ownedOnly: true,
+  });
+  assert.equal(searches, 1);
+});

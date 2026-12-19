@@ -218,6 +218,88 @@ try {
     path: resolve(files, "save-ui.png"),
     fullPage: true,
   });
+  const fixtureUser = { type: "User", id: 12, name: "Fixture user" };
+  const publicChannel = {
+    type: "Channel",
+    id: 81,
+    slug: "public-archive",
+    title: "Public archive",
+    state: "available",
+    visibility: "public",
+    owner: { type: "User", id: 13, name: "Fixture collaborator" },
+  };
+  const ownChannel = {
+    ...publicChannel,
+    id: 80,
+    slug: "my-private-archive",
+    title: "Private archive",
+    visibility: "private",
+    owner: fixtureUser,
+  };
+  // Playwright routing does not see cross-origin fetches from extension pages.
+  await control.evaluate(
+    ({ fixtureUser, publicChannel, ownChannel }) => {
+      const originalFetch = window.fetch.bind(window);
+      window.testArenaCalls = [];
+      window.fetch = (input, init) => {
+        const url = new URL(String(input), location.href);
+        if (url.origin !== "https://api.are.na")
+          return originalFetch(input, init);
+        const { pathname, searchParams } = url;
+        window.testArenaCalls.push({
+          method: init.method,
+          hasAuth: init.headers.Authorization === "Bearer fixture-token",
+          pathname,
+          query: searchParams.get("query"),
+        });
+        if (init.method !== "GET")
+          throw new Error("Unexpected write in fixture");
+        const data = {
+          "/v3/search": { data: [publicChannel, ownChannel] },
+          "/v3/me": fixtureUser,
+          "/v3/users/12/contents": { data: [ownChannel] },
+          "/v3/channels/my-private-archive": ownChannel,
+        }[pathname];
+        if (!data) throw new Error("Unexpected fixture endpoint");
+        return Promise.resolve(Response.json(data));
+      };
+    },
+    { fixtureUser, publicChannel, ownChannel },
+  );
+  const picker = control.getByRole("combobox", { name: "Destination channel" });
+  await picker.fill("arc");
+  await control
+    .getByLabel("Are.na token with WRITE access")
+    .fill("fixture-token");
+  await picker.fill("ar");
+  await picker.fill("arch");
+  await picker.fill("archive");
+  const options = control.getByRole("option");
+  await options.nth(1).waitFor();
+  const lookups = await control.evaluate(() => window.testArenaCalls);
+  assert.deepEqual(
+    lookups
+      .filter(({ pathname }) => pathname === "/v3/search")
+      .map((call) => call.query),
+    ["archive"],
+    "Rapid edits should send one search",
+  );
+  assert.match(await options.first().innerText(), /Private archive.*Yours/s);
+  assert.match(await options.nth(1).innerText(), /Public archive/);
+  await control.screenshot({
+    path: resolve(files, "channel-suggestions.png"),
+    fullPage: true,
+  });
+  await picker.press("ArrowDown");
+  await picker.press("Enter");
+  assert.equal(await picker.inputValue(), "my-private-archive");
+  assert.equal(await options.count(), 0);
+  await control.getByRole("button", { name: "Review destination" }).click();
+  await control.getByText(/Upload to Private archive \(private\)\?/).waitFor();
+  const calls = await control.evaluate(() => window.testArenaCalls);
+  assert.equal(calls.at(-1).pathname, "/v3/channels/my-private-archive");
+  assert.ok(calls.every(({ method, hasAuth }) => method === "GET" && hasAuth));
+
   const start = +(await control.locator("#bytes").textContent())
     .match(/byte ([\d,]+)/)[1]
     .replaceAll(",", "");
@@ -242,7 +324,7 @@ try {
     }),
   );
   console.log(
-    `Chrome: 1200×1200 cover starts at the top and restores scroll position and scrollbars, preview override, PDF, original page reload, second page recorded, exact WACZ at offset ${start}, length ${
+    `Chrome: 1200×1200 cover starts at the top and restores scroll position and scrollbars, debounced Are.na suggestions and destination review, preview override, PDF, original page reload, second page recorded, exact WACZ at offset ${start}, length ${
       wacz.length
     }, sha256 ${hash(wacz)}`,
   );

@@ -1,5 +1,6 @@
 import { arena, blockPayload, checkSize, DEFAULT_CAP, isID } from "./arena.mjs";
 import { embedArchive } from "./pdf.mjs";
+import { setupChannelPicker } from "./channel-picker";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id)! as T;
@@ -452,7 +453,30 @@ async function verifyUpload(account: ReturnType<typeof arena>, id: number) {
   link.textContent = "Open block";
   $("state").append(" ", link);
 }
-bind("upload", confirmUpload);
+function resetDestinationReview() {
+  if (!reviewed || blockID || createUncertain) return;
+  reviewed = undefined;
+  $("upload").textContent = "Review destination";
+  status("Destination settings changed. Review them before uploading.");
+}
+const closeChannelPicker = setupChannelPicker(
+  input("channel"),
+  input("token"),
+  $("channelOptions"),
+  $("channelHint"),
+  resetDestinationReview,
+);
+input("silent").addEventListener("change", resetDestinationReview);
+bind("upload", async () => {
+  closeChannelPicker();
+  const fields = [input("channel"), input("token"), input("silent")];
+  for (const field of fields) field.disabled = true;
+  try {
+    await confirmUpload();
+  } finally {
+    for (const field of fields) field.disabled = false;
+  }
+});
 bind("prefs", async () => {
   checkSize(0, 0, cap());
   await chrome.storage.local.set({
