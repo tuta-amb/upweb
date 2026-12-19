@@ -1,3 +1,10 @@
 /*
-  Content-Security-Policy: frame-ancestors https://rwp-na.stag.lol
   ! X-Frame-Options
+/
+  Content-Security-Policy: frame-ancestors https://rwp-na.stag.lol
+/index.html
+  Content-Security-Policy: frame-ancestors https://rwp-na.stag.lol
+/player/
+  Content-Security-Policy: frame-ancestors https://rwp-na.stag.lol 'self'; default-src 'none'; script-src 'self'; base-uri 'none'; form-action 'none'
+/player/index.html
+  Content-Security-Policy: frame-ancestors https://rwp-na.stag.lol 'self'; default-src 'none'; script-src 'self'; base-uri 'none'; form-action 'none'

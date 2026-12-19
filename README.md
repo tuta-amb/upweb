@@ -57,7 +57,7 @@ The production viewer ZIP is configured for `https://sandbox-rwp-na.stag.lol/`. 
 
 For a standalone viewer instead, set `upweb-replay-host` to an empty string. The viewer opens an opaque-origin HTML preview where captured styles, images and scripts may not load, and still offers the original WACZ.
 
-The replay host's Pages `_headers` file allows framing only from `https://rwp-na.stag.lol` with `Content-Security-Policy: frame-ancestors` and removes Pages-side `X-Frame-Options`. If the custom domain adds `X-Frame-Options: SAMEORIGIN` at the edge, exclude the replay hostname from that header rule without changing protection for other hosts. Preserve the `frame-ancestors` policy. On a different host, send the equivalent policy with the intended viewer origin. The main viewer and replay host artifacts are separate on purpose.
+The replay host's Pages `_headers` file allows framing only from `https://rwp-na.stag.lol` with `Content-Security-Policy: frame-ancestors` and removes Pages-side `X-Frame-Options`. If the custom domain adds `X-Frame-Options: SAMEORIGIN` at the edge, exclude the replay hostname from that header rule without changing protection for other hosts. Preserve the `frame-ancestors` policy. On a different host, send the equivalent policy with the intended viewer origin. The main viewer and replay host artifacts are separate on purpose. The static `/player/` fallback also allows its immediate replay-host ancestor so a Firefox-family hard reload can recover when it bypasses the service worker. The outer bridge still accepts only the viewer origin.
 
 ### Cloudflare Pages deploys
 

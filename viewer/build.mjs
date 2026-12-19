@@ -63,6 +63,9 @@ await copyFile(new URL("viewer/replay-retire.js", root), new URL("replay/sw.js",
 
 const hostAssets = {
   "viewer/replay-bridge.html": "index.html",
+  "viewer/replay-not-found.html": "404.html",
+  "viewer/replay-player.html": "player/index.html",
+  "viewer/replay-player.js": "player/recover.js",
   "viewer/replay-headers": "_headers",
   "viewer/replay-bridge.css": "bridge.css",
   "node_modules/replaywebpage/ui.js": "ui.js",
