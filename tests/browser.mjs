@@ -7,22 +7,27 @@ import { createHash } from "node:crypto";
 import { chromium } from "playwright-core";
 
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
-const countMagenta = (page, png) =>
-  page.evaluate(async (base64) => {
-    const image = new Image();
-    image.src = `data:image/png;base64,${base64}`;
-    await image.decode();
-    const context = new OffscreenCanvas(image.width, image.height).getContext(
-      "2d",
-    );
-    context.drawImage(image, 0, 0);
-    const { data } = context.getImageData(0, 0, image.width, image.height);
-    let count = 0;
-    for (let i = 0; i < data.length; i += 4) {
-      if (data[i] === 255 && data[i + 1] === 0 && data[i + 2] === 255) count++;
-    }
-    return count;
-  }, png.toString("base64"));
+const countColor = (page, png, rgb) =>
+  page.evaluate(
+    async ({ base64, rgb: [r, g, b] }) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${base64}`;
+      await image.decode();
+      const context = new OffscreenCanvas(image.width, image.height).getContext(
+        "2d",
+      );
+      context.drawImage(image, 0, 0);
+      const { data } = context.getImageData(0, 0, image.width, image.height);
+      let count = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i] === r && data[i + 1] === g && data[i + 2] === b) count++;
+      }
+      return count;
+    },
+    { base64: png.toString("base64"), rgb },
+  );
+const countMagenta = (page, png) => countColor(page, png, [255, 0, 255]);
+const countTopMarker = (page, png) => countColor(page, png, [0, 255, 0]);
 const server = createServer(({ url }, res) => {
   res.setHeader("content-type", "text/html; charset=utf-8");
   res.setHeader("cache-control", "no-store");
@@ -102,21 +107,28 @@ try {
     const style = document.createElement("style");
     style.id = "test-scrollbars";
     style.textContent = `
-      body { min-height: 1800px; }
+      html { scroll-behavior: smooth; }
+      body { min-height: 3200px; }
+      #test-top-marker { position: absolute; top: 0; left: 0;
+        width: 100px; height: 96px; background: #0f0; }
       *::-webkit-scrollbar { width: 24px; height: 24px; }
       *::-webkit-scrollbar-track, *::-webkit-scrollbar-thumb { background: #f0f; }
       #test-scroller { position: fixed; top: 12px; right: 12px; width: 240px;
         height: 180px; overflow: scroll; background: #e0e0e0; }
       #test-scroller div { padding: 12px; width: 360px; height: 320px; }
     `;
+    const topMarker = document.createElement("div");
+    topMarker.id = "test-top-marker";
     const panel = document.createElement("div");
     panel.id = "test-scroller";
     const content = document.createElement("div");
     content.textContent = "Scrollable fixture panel";
     panel.append(content);
     document.head.append(style);
-    document.body.append(panel);
+    document.body.append(topMarker, panel);
+    window.scrollTo({ top: 900, behavior: "instant" });
   });
+  assert.equal(await site.evaluate(() => window.scrollY), 900);
   const before = await site.screenshot({
     path: resolve(files, "cover-before.png"),
   });
@@ -124,6 +136,7 @@ try {
     (await countMagenta(control, before)) > 1000,
     "Fixture scrollbars must be visible",
   );
+  assert.equal(await countTopMarker(control, before), 0);
   await control.getByRole("button", { name: "Capture cover" }).click();
   await control
     .getByRole("button", { name: "Confirm, export PDF and start recording" })
@@ -142,6 +155,16 @@ try {
   assert.equal(png.readUInt32BE(16), 1200);
   assert.equal(png.readUInt32BE(20), 1200);
   assert.equal(
+    await countTopMarker(control, png),
+    9600,
+    "Cover must show the full top-of-page marker even if the page was scrolled",
+  );
+  assert.equal(
+    await site.evaluate(() => window.scrollY),
+    900,
+    "Original scroll position must return after the cover",
+  );
+  assert.equal(
     await countMagenta(control, png),
     0,
     "Cover must hide fixture scrollbars",
@@ -152,6 +175,7 @@ try {
   );
   await site.evaluate(() => {
     document.querySelector("#test-scrollbars").remove();
+    document.querySelector("#test-top-marker").remove();
     document.querySelector("#test-scroller").remove();
   });
   await writeFile(resolve(files, "cover.png"), png);
@@ -218,7 +242,7 @@ try {
     }),
   );
   console.log(
-    `Chrome: 1200×1200 cover hides scrollbars and restores them to the page, preview override, PDF, original page reload, second page recorded, exact WACZ at offset ${start}, length ${
+    `Chrome: 1200×1200 cover starts at the top and restores scroll position and scrollbars, preview override, PDF, original page reload, second page recorded, exact WACZ at offset ${start}, length ${
       wacz.length
     }, sha256 ${hash(wacz)}`,
   );
