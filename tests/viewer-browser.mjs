@@ -104,7 +104,6 @@ const server = createServer(async (req, res) => {
         `name="upweb-replay-host" content="${split ? `${replayOrigin}/` : ""}"`,
       );
       body = body.replace('content="https://rwp-na.stag.lol/oauth"', `content="${origin}oauth"`);
-      if (split) body = body.replace('name="upweb-remember-token" content="disabled"', 'name="upweb-remember-token" content="enabled"');
     }
     if (asset === "index.html" && ["range", "failed-mirror"].includes(mode)) {
       body = body
