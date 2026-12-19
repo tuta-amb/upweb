@@ -23,3 +23,9 @@ a { color: var(--link); }
 .row { display:flex; gap: 8px; flex-wrap: wrap; margin-block: 10px 4px; }
 #state { min-height: 21px; margin-block: 12px 4px; }
 #state[data-error] { border-inline-start: 3px solid #da1e28; padding-inline-start: 8px; }
+
+#channelOptions { margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-block-start: 0; max-height: 13rem; overflow: auto; }
+#channelOptions li { display: grid; gap: 0; padding: 4px 8px; background: var(--layer); cursor: pointer; overflow-wrap: anywhere; }
+#channelOptions li + li { border-block-start: 1px solid var(--bg); }
+#channelOptions li:hover, #channelOptions li[aria-selected="true"] { background: var(--bg); box-shadow: inset 3px 0 var(--link); }
+#channelHint { display: block; }

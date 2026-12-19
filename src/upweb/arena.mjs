@@ -59,13 +59,22 @@ function putUrl(u) {
   return url;
 }
 
+const fold = (value) =>
+  value.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+const isOwned = (channel, id) =>
+  channel.owner?.type === "User" && channel.owner.id === id;
+
 export function arena(token, fetcher = fetch) {
-  async function api(path, method, data) {
+  let ownedCatalog;
+  let premiumSearchUnavailable = false;
+  async function api(path, method, data, signal) {
     const r = await fetcher(`${API}${path}`, {
       method,
       credentials: "omit",
       redirect: "error",
-      signal: AbortSignal.timeout(30_000),
+      signal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(30_000)])
+        : AbortSignal.timeout(30_000),
       headers: {
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
@@ -73,14 +82,92 @@ export function arena(token, fetcher = fetch) {
       body: data === undefined ? undefined : JSON.stringify(data),
     });
     if (!r.ok)
-      throw new Error(
-        `Are.na ${method} ${path} returned HTTP ${r.status}${
-          r.status === 413 ? " (file rejected as too large)" : ""
-        }.`,
+      throw Object.assign(
+        new Error(
+          `Are.na ${method} ${path.split("?")[0]} returned HTTP ${r.status}${
+            r.status === 413 ? " (file rejected as too large)" : ""
+          }.`,
+        ),
+        { status: r.status },
       );
     return r.json();
   }
+  async function readOwnedChannels() {
+    const me = await api("/me", "GET");
+    if (!isID(me.id)) throw new Error("Are.na did not identify this account.");
+    const channels = [];
+    for (let page = 1; page <= 100; page++) {
+      const { data, meta } = await api(
+        `/users/${me.id}/contents?type=Channel&per=100&page=${page}`,
+        "GET",
+      );
+      channels.push(...data.filter((channel) => isOwned(channel, me.id)));
+      if (meta?.next_page !== page + 1) break;
+    }
+    return { id: me.id, channels };
+  }
+
   return {
+    async suggestChannels(query, signal) {
+      ownedCatalog ??= readOwnedChannels().catch((error) => {
+        ownedCatalog = undefined;
+        throw error;
+      });
+      const terms = fold(query).split(/\s+/).filter(Boolean);
+      const catalog = ownedCatalog;
+      const search = async () => {
+        if (!terms.length || premiumSearchUnavailable) return [];
+        const params = new URLSearchParams({
+          query,
+          type: "Channel",
+          per: "24",
+        });
+        try {
+          return (await api(`/search?${params}`, "GET", undefined, signal))
+            .data;
+        } catch (error) {
+          if (error.status !== 403) throw error;
+          premiumSearchUnavailable = true;
+          return [];
+        }
+      };
+      const [{ id, channels }, results] = await Promise.all([
+        catalog,
+        search(),
+      ]);
+      signal?.throwIfAborted();
+      const matches = channels.filter((channel) => {
+        const text = fold(`${channel.title} ${channel.slug}`);
+        return terms.every((term) => text.includes(term));
+      });
+      const unique = new Map();
+      for (const item of [...matches, ...results]) {
+        if (
+          item.type !== "Channel" ||
+          item.state !== "available" ||
+          !isID(item.id) ||
+          !/^[a-z0-9][a-z0-9_-]{0,239}$/i.test(item.slug) ||
+          typeof item.title !== "string" ||
+          unique.has(item.id)
+        )
+          continue;
+        unique.set(item.id, {
+          slug: item.slug,
+          title: item.title,
+          visibility: item.visibility,
+          owner: item.owner?.name,
+          owned: isOwned(item, id),
+        });
+      }
+      const items = [...unique.values()];
+      return {
+        items: [
+          ...items.filter((item) => item.owned),
+          ...items.filter((item) => !item.owned),
+        ].slice(0, 8),
+        ownedOnly: premiumSearchUnavailable,
+      };
+    },
     getChannel: (slug) => api(`/channels/${encodeURIComponent(slug)}`, "GET"),
     getBlock: (id) => api(`/blocks/${id}`, "GET"),
     async uploadAssets(pdf, cover, filename, cap) {
