@@ -46,15 +46,23 @@ bun viewer/build.mjs
 
 Serve `dist/viewer/` over HTTPS at `rwp-na.stag.lol` (localhost also works for testing). Bun is only needed to build. Preserve the `isolated-replay/` directory and serve `.js` files with a JavaScript MIME type so ReplayWeb.page can register its service worker. Replace the old deployment, including removing its original `replay/` directory. Keep the viewer on a dedicated origin with no unrelated apps or injected scripts. No application server or SPA rewrite is required.
 
-- Open public blocks by Are.na URL or numeric ID. To open private blocks, choose **Set Are.na token** and use a read-only token for an account that can see them. The token stays in the current tab's memory, resets on reload, and goes only to `https://api.are.na`, never to the CDN, replay host, or an URL. For private files, the viewer uses the attachment URL returned by the authenticated API and skips the public S3 mirror. Replay depends on that URL being readable by the browser.
+- Open public blocks by Are.na URL or numeric ID. To open private blocks, choose **Set Are.na token** and use a read-only token for an account that can see them. By default the token stays in the current tab and resets on reload. It goes only to `https://api.are.na`, never to the CDN, replay host, or a URL. For private files, the viewer uses the attachment URL returned by the authenticated API and skips the public S3 mirror. Replay depends on that URL being readable by the browser.
 - **Search** and **Channel** both use [Are.na v3 search](https://www.are.na/developers/explore/search) with the upweb PDF metadata filter. Search needs an Are.na Premium account and token. Channels accept a URL, slug, or ID and limit search to that channel's numeric ID. The same search terms, scope, sorting, and pagination are available in both views. The API does not support the channel owner's manual sort order in search.
 - **Download archive (.wacz)** saves the exact archive byte slice. If `attachments.are.na` returns `200` instead of `206`, the browser reads through the WACZ's end and cancels the remaining stream. The PDF prefix must still be transferred in this case.
 
 ### Full replay on a separate origin
 
-The standalone viewer opens an opaque-origin HTML preview, where captured styles, images, and scripts may not load. This prevents a recorded page from running with access to the viewer origin. For full replay, serve **`dist/viewer-replay-host/` at the root of a separate HTTPS origin** that contains no private applications, credentials, or cookies. Do not mount it under a path on the viewer's origin. Set the `upweb-replay-host` meta tag in the viewer's `index.html` to the separate origin's root URL. The viewer sends only the already-fetched WACZ bytes and captured page URL directly to that frame, not the token. Links inside captured pages may open external sites.
+The production viewer ZIP is configured for `https://sandbox-rwp-na.stag.lol/`. Serve **`dist/viewer-replay-host/` at that separate HTTPS origin's root**, with no private applications, credentials, or cookies there. The replay-host ZIP accepts the archive only from `https://rwp-na.stag.lol`. To use a different pair, update `upweb-replay-host` in the viewer's `index.html` and `upweb-viewer-origin` in the replay host's `index.html`. Do not mount the separate replay host under a path on the viewer's origin. The viewer sends only the already-fetched WACZ bytes and captured page URL to that frame, not the token. Links inside captured pages may open external sites.
+
+For a standalone viewer instead, set `upweb-replay-host` to an empty string. The viewer opens an opaque-origin HTML preview where captured styles, images and scripts may not load, and still offers the original WACZ.
 
 If you set CSP or framing headers, allow the viewer to frame this separate host (for example, with `Content-Security-Policy: frame-ancestors https://rwp-na.stag.lol` on the host); a blanket `X-Frame-Options: SAMEORIGIN` on the separate replay origin prevents playback. The main viewer and replay host artifacts are separate on purpose.
+
+### Optional remembered token
+
+Leave `upweb-remember-token` set to `disabled` unless the two origins are deployed as above. On the viewer origin, disable Cloudflare Rocket Loader and any other injected scripts, remove the legacy `/replay/` assets, and keep other apps off that origin. Also avoid injecting scripts on the replay host, which receives the archive itself. Once ready, set `<meta name="upweb-remember-token" content="enabled" />` in the served viewer's `index.html`.
+
+**Remember token on this browser** then appears in the token dialog, unchecked by default. If checked, it saves the read-only token in this browser's viewer site data. **Forget token** removes it and clears the current tab. Browsers that still have the legacy same-origin replay worker registered will stay tab-only; close old viewer tabs and unregister that worker before expecting the checkbox. Clearing the viewer's site data also clears the token and any extension preferences backed up there.
 
 ### Optional S3 range path
 
@@ -78,7 +86,7 @@ FIXTURE_CDN=split node tests/viewer-browser.mjs
 qpdf --check "$UPWEB_OUTPUT/embedded.pdf"
 ```
 
-The browser test runs the real extension against a local test site and saves the cover, PDF, WACZ and byte-range manifest. The static viewer test uses that PDF as a fixture Are.na attachment. It checks byte-exact downloads through the direct CDN and optional S3 mount, authenticated search and private channel fixtures, opaque preview isolation, and captured CSS and JavaScript replay on a separate origin. The tests do not use a real Are.na token or upload any real block.
+The browser test runs the real extension against a local test site and saves the cover, PDF, WACZ and byte-range manifest. The static viewer test uses that PDF as a fixture Are.na attachment. It checks byte-exact downloads through the direct CDN and optional S3 mount, authenticated search and private channel fixtures, opaque preview isolation, captured CSS and JavaScript replay on a separate origin, and the opt-in/forget-token flow across refresh. The tests do not use a real Are.na token or upload any real block.
 
 ## Upstream updates
 
