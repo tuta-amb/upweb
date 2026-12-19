@@ -32,7 +32,7 @@ export function arena(token: string): {
   getChannel(
     slug: string,
   ): Promise<{ id: number; title: string; visibility: string }>;
-  getBlock(id: number): Promise<Block>;
+  getBlock(id: number, signal?: AbortSignal): Promise<Block>;
   uploadAssets(
     pdf: Blob,
     cover: Blob,

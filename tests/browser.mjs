@@ -424,6 +424,12 @@ try {
               return new Response(null, { status: 500 });
             return Response.json({ id: 234 });
           case "GET /v3/blocks/234":
+            if (stage === "slow-processing") {
+              const now = performance.now();
+              window.testProcessingStarted ??= now;
+              if (now - window.testProcessingStarted < 20_000)
+                return Response.json({ id: 234, state: "processing" });
+            }
             if (stage === "processing")
               return Response.json({ id: 234, state: "processing" });
             return Response.json({
@@ -497,9 +503,45 @@ try {
   assert.ok(await captureStorage());
   assert.ok(await saveWacz.isVisible());
 
-  await setStage("available");
+  const beforeSlow = (await getCalls()).length;
+  await setStage("slow-processing");
   await confirm.click();
-  await control.getByText(/Saved block 234. Local WACZ copy removed/).waitFor();
+  const processing = control.getByText(/still processing.*local capture/i);
+  await processing.waitFor();
+  // Five GETs at 2-second intervals prove we kept polling beyond the previous
+  // 6-second window, while Are.na still hasn't confirmed the attachment.
+  await control.waitForFunction(
+    (start) =>
+      window.testUploadCalls
+        .slice(start)
+        .filter(
+          ({ method, path }) => method === "GET" && path === "/v3/blocks/234",
+        ).length >= 5,
+    beforeSlow,
+  );
+  assert.ok(await processing.isVisible());
+  assert.ok(await confirm.isDisabled());
+  assert.ok(await captureStorage());
+  assert.ok(await saveWacz.isVisible());
+  assert.equal(
+    (await getCalls())
+      .slice(beforeSlow)
+      .filter(({ method }) => method === "DELETE").length,
+    0,
+  );
+  await control.screenshot({
+    path: resolve(files, "upload-processing.png"),
+    fullPage: true,
+  });
+  await control
+    .getByText(/Saved block 234. Local WACZ copy removed/)
+    .waitFor({ timeout: 25_000 });
+  assert.equal(
+    (await getCalls())
+      .slice(beforeSlow)
+      .filter(({ method }) => method === "DELETE").length,
+    1,
+  );
   assert.equal(await captureStorage(), false);
   assert.deepEqual(
     (await listCaptures()).map(({ id }) => id),
