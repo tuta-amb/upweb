@@ -1,3 +1,4 @@
+import { beginOAuth, consumeCallback, exchangeCode, SAVED_KEY, validToken } from "./auth.mjs";
 import { openArchive } from "./archive.mjs";
 import { browse, browseState } from "./browse.mjs";
 import { bridgeURL, mountCrossOrigin, mountReplay } from "./replay.mjs";
@@ -10,12 +11,15 @@ const proxy = document
 const replayHost = document.querySelector('meta[name="upweb-replay-host"]')?.content.trim();
 const host = replayHost && bridgeURL(replayHost);
 const rememberRequested = document.querySelector('meta[name="upweb-remember-token"]')?.content === "enabled";
-const tokenKey = "upweb.viewer.arenaToken.v1";
-const validToken = (value) => typeof value === "string" && /^[!-~]{1,2048}$/.test(value);
-let active, objectURL, token = "", canRemember = false, remembered = false;
+const redirect = document.querySelector('meta[name="upweb-oauth-redirect"]')?.content;
+const topLevel = window.top === window;
+const canSignIn = topLevel && isSecureContext && redirect && new URL(redirect).origin === location.origin;
 const tokenDialog = $("token-dialog");
-const tokenInput = $("token-input");
 const remember = $("remember-token");
+let active, objectURL, token = "", canRemember = false, remembered = false;
+// Broadcast session invalidation only, never OAuth credentials.
+const accounts = topLevel && typeof BroadcastChannel === "function" ? new BroadcastChannel("upweb.oauth.account") : null;
+const callback = canSignIn ? consumeCallback(redirect) : undefined;
 
 function tokenError(message = "") {
   $("token-error").textContent = message;
@@ -23,74 +27,94 @@ function tokenError(message = "") {
 }
 
 function tokenControls() {
-  $("token-button").textContent = token ? "Update Are.na token" : "Set Are.na token";
+  $("token-button").textContent = token ? "Are.na account" : "Sign in to Are.na";
+  $("token-button").disabled = !canSignIn;
   $("token-clear").hidden = !token && !remembered;
   $("remember-option").hidden = !canRemember;
-  $("token-help").textContent = canRemember
-    ? "Use a read-only token. It stays in this tab unless you choose to save it on this browser. Only the Are.na API receives it."
-    : "Use a read-only token. It stays in this tab until you reload or close it, and is sent only to the Are.na API.";
+  $("token-help").textContent = "Are.na will ask for permission to open private archives and upload from the upweb extension. " + (canRemember
+    ? "Without asking this browser to remember you, sign-in ends when you reload or close this tab."
+    : "Sign-in ends when you reload or close this tab.");
+}
+
+function persisted() {
+  try {
+    const saved = canRemember ? localStorage.getItem(SAVED_KEY) : null;
+    return validToken(saved) ? saved : "";
+  } catch { return ""; }
 }
 
 async function initRemember() {
-  if (!rememberRequested || !host || !isSecureContext || window.top !== window || !navigator.serviceWorker) return;
+  if (!canSignIn) return;
+  try { localStorage.removeItem("upweb.viewer.arenaToken.v1"); } catch { /* storage unavailable */ }
+  if (!rememberRequested || !host || !navigator.serviceWorker) return;
   try {
     const scopes = await navigator.serviceWorker.getRegistrations();
     const oldReplay = new URL("./replay/", location.href).href;
     if (scopes.some(({ scope }) => scope === oldReplay) || navigator.serviceWorker.controller) return;
-    const saved = localStorage.getItem(tokenKey);
-    if (validToken(saved)) {
-      token = saved;
-      remembered = true;
-    }
     canRemember = true;
-    if (tokenDialog.open) remember.checked = remembered;
-  } catch {
-    // Storage can be turned off by the browser. Tab-only access still works.
-  }
+    token = persisted();
+    remembered = Boolean(token);
+  } catch { /* Tab-only access still works. */ }
 }
 
 function applyToken(value, save = false) {
   if (canRemember) {
     try {
-      if (save) localStorage.setItem(tokenKey, value);
-      else localStorage.removeItem(tokenKey);
+      if (save) localStorage.setItem(SAVED_KEY, value);
+      else localStorage.removeItem(SAVED_KEY);
     } catch {
-      tokenError("Could not update this browser's saved token. Check site storage permissions.");
-      return;
+      if (!value) throw new Error("Could not delete the remembered sign-in. Clear this site's browser data to sign out.");
+      save = false;
     }
   }
-  remembered = canRemember && save;
   token = value;
-  tokenDialog.close();
+  remembered = canRemember && save;
+  accounts?.postMessage("refresh");
+}
+
+function reconcileAccount() {
+  const next = persisted();
+  if (next === token) return;
+  token = next;
+  remembered = Boolean(token);
   tokenControls();
   void load();
 }
+accounts?.addEventListener("message", ({ data }) => {
+  if (data === "refresh") reconcileAccount();
+});
+window.addEventListener("storage", ({ key }) => {
+  if (key === SAVED_KEY || key === null) reconcileAccount();
+});
 
-$("token-button").addEventListener("click", () => {
-  if (window.top !== window) return;
-  tokenInput.value = "";
+function showSignIn(error) {
+  if (!canSignIn) return;
   remember.checked = remembered;
-  tokenError();
-  tokenDialog.showModal();
-  tokenInput.focus();
-});
-$("token-form").addEventListener("submit", (event) => {
+  tokenError(error);
+  if (!tokenDialog.open) tokenDialog.showModal();
+}
+$("token-button").addEventListener("click", () => showSignIn());
+$("token-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  const value = tokenInput.value.trim();
-  if (!validToken(value)) {
-    tokenInput.setCustomValidity("Enter an Are.na token with no spaces.");
-    tokenInput.reportValidity();
-    return;
+  if (!canSignIn) return;
+  event.submitter.disabled = true;
+  try {
+    await beginOAuth(redirect, canRemember && remember.checked, location.hash);
+  } catch {
+    tokenError("Could not start Are.na sign-in. Check your browser's site storage permissions.");
+    event.submitter.disabled = false;
   }
-  applyToken(value, remember.checked);
-});
-tokenInput.addEventListener("input", () => tokenInput.setCustomValidity(""));
-tokenDialog.addEventListener("close", () => {
-  tokenInput.value = "";
-  tokenInput.setCustomValidity("");
 });
 $("token-cancel").addEventListener("click", () => tokenDialog.close());
-$("token-clear").addEventListener("click", () => applyToken(""));
+$("token-clear").addEventListener("click", () => {
+  try {
+    applyToken("");
+    tokenDialog.close();
+    tokenControls();
+    void load();
+  } catch (error) { tokenError(error.message); }
+});
+
 const units = ["B", "kB", "MB", "GB"];
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 const exact = new Intl.NumberFormat();
@@ -216,7 +240,24 @@ $("open").addEventListener("submit", (event) => {
 });
 window.addEventListener("hashchange", load);
 window.addEventListener("upweb:refresh", load);
-void initRemember().then(() => {
+const authReady = (async () => {
+  await initRemember();
+  if (callback?.error) showSignIn(callback.error);
+  else if (callback) {
+    try {
+      applyToken(await exchangeCode(redirect, callback), callback.remember);
+    } catch (error) {
+      showSignIn(error instanceof TypeError ? "Could not reach Are.na to finish sign-in. Try again." : error.message);
+    }
+  } else if (location.hash === "#sign-in") {
+    history.replaceState(null, "", location.pathname);
+    if (!token) showSignIn();
+  }
   tokenControls();
-  return load();
+})();
+// The extension executes its own getter call on the exact viewer root only.
+// No external messaging listener, DOM value, or request is used to pass the token.
+if (canSignIn) Object.defineProperty(window, "upwebReadAreNaSession", {
+  value: async () => { await authReady; return token; },
 });
+void authReady.then(load);

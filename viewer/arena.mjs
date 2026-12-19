@@ -45,9 +45,9 @@ export const isUpwebPDF = (block) =>
 export function apiError(response, resource) {
   switch (response.status) {
     case 401:
-      return `Are.na rejected the token. Set or update it to ${resource}.`;
+      return `Are.na rejected this sign-in. Sign in again to ${resource}.`;
     case 403:
-      return `The token cannot ${resource}. Search requires Are.na Premium.`;
+      return `This account cannot ${resource}. Search requires Are.na Premium.`;
     case 429:
       return "Are.na is limiting requests. Try again in a minute.";
     default:

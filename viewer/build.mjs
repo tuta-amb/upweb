@@ -30,6 +30,7 @@ if (!bridge.success) throw new AggregateError(bridge.logs, "Replay host bundle f
 
 const assets = {
   "viewer/index.html": "index.html",
+  "viewer/_redirects": "_redirects",
   "viewer/viewer.css": "viewer.css",
   "static/upweb.css": "upweb.css",
   "node_modules/replaywebpage/ui.js": "isolated-replay/ui.js",
