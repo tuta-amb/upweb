@@ -151,32 +151,52 @@ bind("cover", async () => {
   const png = await debuggerRun(async () => {
     const send = (method: string, params = {}) =>
       chrome.debugger.sendCommand(debuggee, method, params);
-    await chrome.scripting.insertCSS(coverScrollbarCSS);
-    try {
-      await send("Emulation.setDeviceMetricsOverride", {
-        width: 1200,
-        height: 1200,
-        deviceScaleFactor: 1,
-        mobile: false,
+    const [{ documentId, result: position }] =
+      await chrome.scripting.executeScript({
+        target: { tabId: tab },
+        func: () => [window.scrollX, window.scrollY] as const,
       });
+    if (!position)
+      throw new Error("Chrome could not read the scroll position.");
+    const scrollTo = (left: number, top: number) =>
+      chrome.scripting.executeScript({
+        target: { tabId: tab, documentIds: [documentId] },
+        func: (left: number, top: number) =>
+          window.scrollTo({ left, top, behavior: "instant" }),
+        args: [left, top],
+      });
+    try {
+      await chrome.scripting.insertCSS(coverScrollbarCSS);
       try {
-        await send("Runtime.evaluate", {
-          expression:
-            "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))",
-          awaitPromise: true,
+        await send("Emulation.setDeviceMetricsOverride", {
+          width: 1200,
+          height: 1200,
+          deviceScaleFactor: 1,
+          mobile: false,
         });
-        return (
-          await send("Page.captureScreenshot", {
-            format: "png",
-            fromSurface: true,
-            captureBeyondViewport: false,
-          })
-        ).data as string;
+        try {
+          await scrollTo(0, 0);
+          await send("Runtime.evaluate", {
+            expression:
+              "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))",
+            awaitPromise: true,
+          });
+          return (
+            await send("Page.captureScreenshot", {
+              format: "png",
+              fromSurface: true,
+              captureBeyondViewport: false,
+            })
+          ).data as string;
+        } finally {
+          await send("Emulation.clearDeviceMetricsOverride");
+        }
       } finally {
-        await send("Emulation.clearDeviceMetricsOverride");
+        await chrome.scripting.removeCSS(coverScrollbarCSS);
       }
     } finally {
-      await chrome.scripting.removeCSS(coverScrollbarCSS);
+      // A navigation can remove the original document during capture.
+      await scrollTo(position[0], position[1]).catch(() => {});
     }
   });
   cover = new Blob([decoder(png)], { type: "image/png" });
