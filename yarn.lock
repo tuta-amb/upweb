@@ -3261,7 +3261,7 @@ __metadata:
     prettier: "npm:^3.1.1"
     pretty-bytes: "npm:^5.6.0"
     raw-loader: "npm:^4.0.2"
-    replaywebpage: "npm:2.5.6"
+    replaywebpage: "npm:2.5.8"
     sass: "npm:^1.77.6"
     sass-loader: "npm:^12.1.0"
     stream-browserify: "npm:^3.0.0"
@@ -3314,12 +3314,53 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@webrecorder/wabac@npm:^2.28.3":
+  version: 2.28.3
+  resolution: "@webrecorder/wabac@npm:2.28.3"
+  dependencies:
+    "@peculiar/asn1-ecc": "npm:^2.3.4"
+    "@peculiar/asn1-schema": "npm:^2.3.3"
+    "@peculiar/x509": "npm:^1.9.2"
+    "@types/js-levenshtein": "npm:^1.1.3"
+    "@webrecorder/wombat": "npm:^3.11.6"
+    acorn: "npm:^8.15.0"
+    auto-js-ipfs: "npm:^2.3.0"
+    base64-js: "npm:^1.5.1"
+    brotli: "npm:^1.3.3"
+    buffer: "npm:^6.0.3"
+    fast-xml-parser: "npm:^5.12.0"
+    hash-wasm: "npm:^4.9.0"
+    http-status-codes: "npm:^2.1.4"
+    idb: "npm:^7.1.1"
+    js-levenshtein: "npm:^1.1.6"
+    js-yaml: "npm:^4.3.2"
+    mime: "npm:^4.1.0"
+    pako: "npm:^1.0.11"
+    parse5-html-rewriting-stream: "npm:^7.0.0"
+    parse5-sax-parser: "npm:^7.0.0"
+    path-parser: "npm:^6.1.0"
+    process: "npm:^0.11.10"
+    stream-browserify: "npm:^3.0.0"
+    warcio: "npm:^2.4.12"
+  checksum: 10c0/af39f59a013b289a2bf6f2dd4054d642e1ee4d7751301e426377762d72740ba1a62937391110595bad55ac76df25cf78cbad15d27ca7190cecae7fd4fad0bded
+  languageName: node
+  linkType: hard
+
 "@webrecorder/wombat@npm:^3.11.4":
   version: 3.11.4
   resolution: "@webrecorder/wombat@npm:3.11.4"
   dependencies:
     warcio: "npm:^2.4.12"
   checksum: 10c0/b6203ce75a7a32334253c40f20844339316acecb220f275af044fb6bb4a374f1752a866c8952bb64673a1386033b072833860230c5cdbd1d374545ed19bd20bf
+  languageName: node
+  linkType: hard
+
+"@webrecorder/wombat@npm:^3.11.6":
+  version: 3.11.6
+  resolution: "@webrecorder/wombat@npm:3.11.6"
+  dependencies:
+    warcio: "npm:^2.4.12"
+  checksum: 10c0/b01911ab93c22fe46d5a6659e59de18fcf111c813c36ac6dd618dc6f0a4aecfcc3d21ad8f5ff0a69b7d215fffff457ef2a12910117605dd5a8778be09df3059d
   languageName: node
   linkType: hard
 
@@ -9901,13 +9942,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"replaywebpage@npm:2.5.6":
-  version: 2.5.6
-  resolution: "replaywebpage@npm:2.5.6"
+"replaywebpage@npm:2.5.8":
+  version: 2.5.8
+  resolution: "replaywebpage@npm:2.5.8"
   dependencies:
     "@fortawesome/fontawesome-free": "npm:^5.15.4"
     "@shoelace-style/shoelace": "npm:~2.15.1"
-    "@webrecorder/wabac": "npm:^2.28.1"
+    "@webrecorder/wabac": "npm:^2.28.3"
     bulma: "npm:^0.9.3"
     electron-log: "npm:^4.4.1"
     electron-updater: "npm:^6.8.9"
@@ -9925,7 +9966,7 @@ __metadata:
     split.js: "npm:^1.6.4"
     stream-browserify: "npm:^3.0.0"
     tsconfig-paths-webpack-plugin: "npm:^4.1.0"
-  checksum: 10c0/4adeb018566a9efcf79b6599b2a72e18e90c406ec8180dc325d05df554426c5c7a0150fc4ad04bfa92a2b4e596ce32b886af56cde972150165b185e53a673583
+  checksum: 10c0/56ee2a2746ea253bb7ed01c1ffd364a541088b607e059cb1ed18c2286441f87ebcc53072ae73a8fd4012baeab8be1a1dbef50fc250ae4586905c102acf20a287
   languageName: node
   linkType: hard
 
