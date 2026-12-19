@@ -4,14 +4,12 @@ const DEBOUNCE_MS = 300;
 
 export function setupChannelPicker(
   channel: HTMLInputElement,
-  token: HTMLInputElement,
+  getToken: () => Promise<string>,
   owned: HTMLInputElement,
   list: HTMLElement,
   hint: HTMLElement,
   changed: () => void,
 ) {
-  let account: ReturnType<typeof arena> | undefined;
-  let lastToken = "";
   let timer: number | undefined;
   let request: AbortController | undefined;
   let items: ChannelSuggestion[] = [];
@@ -65,25 +63,23 @@ export function setupChannelPicker(
 
   function schedule() {
     close();
-    const value = token.value.trim();
-    if (value !== lastToken) {
-      lastToken = value;
-      account = value ? arena(value) : undefined;
-    }
-    if (!account || channel.disabled) return;
-    const client = account;
+    if (channel.disabled) return;
     const query = channel.value.trim();
     const ownedOnly = owned.checked;
     timer = window.setTimeout(async () => {
       const pending = new AbortController();
       request = pending;
-      hint.textContent = "Searching Are.na…";
       try {
-        const { items, premiumSearchUnavailable } =
-          await client.suggestChannels(query, {
-            signal: pending.signal,
-            ownedOnly,
-          });
+        const token = await getToken();
+        if (pending.signal.aborted) return;
+        if (!token) return;
+        hint.textContent = "Searching Are.na…";
+        const { items, premiumSearchUnavailable } = await arena(
+          token,
+        ).suggestChannels(query, {
+          signal: pending.signal,
+          ownedOnly,
+        });
         if (pending.signal.aborted) return;
         render(items);
         hint.textContent = ownedOnly
@@ -98,7 +94,7 @@ export function setupChannelPicker(
       } catch {
         if (!pending.signal.aborted)
           hint.textContent =
-            "Channel search failed. Check the token or enter a slug or ID.";
+            "Channel search failed. Check your Are.na sign-in or enter a slug or ID.";
       }
     }, DEBOUNCE_MS);
   }
@@ -116,14 +112,6 @@ export function setupChannelPicker(
     if (!(event as InputEvent).isComposing) schedule();
   });
   channel.addEventListener("compositionend", schedule);
-  token.addEventListener("input", () => {
-    changed();
-    // Do not send an incomplete token as it is typed. Load suggestions once
-    // the user returns to the channel field.
-    account = undefined;
-    lastToken = "";
-    close();
-  });
   channel.addEventListener("keydown", (event) => {
     if (event.isComposing) return;
     if (event.key === "Escape") {
