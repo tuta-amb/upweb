@@ -272,7 +272,11 @@ try {
   await page.getByRole("button", { name: "Open archive" }).click();
   await page.getByText("Fixture archive", { exact: true }).first().waitFor();
   const sizes = page.locator("#archive-sizes");
-  assert.match(await sizes.innerText(), /^WACZ [\d.,]+ kB · PDF [\d.,]+ kB$/);
+  const sizeUnit = (bytes) => bytes < 1_000 ? "B" : bytes < 1_000_000 ? "kB" : "MB";
+  assert.match(
+    await sizes.innerText(),
+    new RegExp(`^WACZ [\\d.,]+ ${sizeUnit(wacz.length)} · PDF [\\d.,]+ ${sizeUnit(pdf.length)}$`),
+  );
   assert.equal(
     await sizes.getAttribute("title"),
     `WACZ ${wacz.length.toLocaleString(
