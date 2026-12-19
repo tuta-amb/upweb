@@ -72,7 +72,7 @@ const store = createTLSServer({ key: await readFile(tlsKey), cert: await readFil
     if (path === "/") viewerLoads++;
     const asset = ["/", "/oauth"].includes(path) ? "index.html" : path.slice(1);
     const mime = { html: "text/html", js: "text/javascript", css: "text/css", woff2: "font/woff2" };
-    if (!/^(index\.html|app\.js|viewer\.css|upweb\.css|isolated-replay\/ui\.js|fonts\/[\w.-]+\.woff2)$/.test(asset))
+    if (!/^(index\.html|app\.js|chunks\/[a-z0-9-]+\.js|viewer\.css|upweb\.css|isolated-replay\/ui\.js|fonts\/[\w.-]+\.woff2)$/.test(asset))
       return res.writeHead(404).end();
     try {
       const body = await readFile(resolve("dist/viewer", asset));

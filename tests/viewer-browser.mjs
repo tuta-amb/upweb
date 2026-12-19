@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { chromium } from "playwright-core";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
+import { PDFDocument, PDFName } from "pdf-lib";
 import { mockOAuth } from "./oauth-fixture.mjs";
 
 const fixture = resolve(process.env.UPWEB_OUTPUT || "tests/fixtures");
@@ -57,7 +58,7 @@ async function assertFullPage(page) {
   assert.equal(frame.top, start);
   assert.equal(frame.bottom, viewport.height);
   assert.deepEqual(documentSize, viewport);
-  assert.ok(header.height <= (viewport.width <= 640 ? 112 : 44), `Header: ${header.height}px`);
+  assert.ok(header.height <= (viewport.width <= 570 ? 112 : 49), `Header: ${header.height}px`);
 }
 
 const types = {
@@ -148,7 +149,7 @@ try {
     assert.equal(headers.referer, undefined);
     return route.fulfill({ contentType: "text/html", body: "<title>Are.na fixture block</title>" });
   });
-  const blockLink = page.locator("#archive-actions").getByRole("link", { name: "On Are.na", exact: true });
+  const blockLink = page.locator("#archive-info").getByRole("link", { name: "On Are.na", exact: true });
   async function checkAreNaBlock(link, id, { open = false } = {}) {
     await link.waitFor();
     const href = `https://www.are.na/block/${id}`;
@@ -281,6 +282,12 @@ try {
   assert.equal(await blockLink.count(), 0);
   assert.equal(await page.locator("#archive-arena").getAttribute("href"), null);
   await page.screenshot({ path: `${fixture}/viewer-landing.png` });
+  const open = page.getByLabel("Are.na block URL or ID");
+  await open.fill("https://www.are.na/fixture/_-notes");
+  await page.getByRole("button", { name: "Open archive" }).click();
+  await page.waitForURL(/#channel\?ref=_-notes$/);
+  await page.getByText(/Sign in to Are.na to search/).waitFor();
+  await page.getByRole("link", { name: "rwp-na home" }).click();
   await page
     .getByLabel("Are.na block URL or ID")
     .fill("https://www.are.na/block/404");
@@ -295,25 +302,38 @@ try {
   await page.getByRole("button", { name: "Open archive" }).click();
   await page.getByText("Fixture archive", { exact: true }).first().waitFor();
   await checkAreNaBlock(blockLink, 123, { open: mode === "cdn" });
-  const sizes = page.locator("#archive-sizes");
-  const sizeUnit = (bytes) => bytes < 1_000 ? "B" : bytes < 1_000_000 ? "kB" : "MB";
-  assert.match(
-    await sizes.innerText(),
-    new RegExp(`^WACZ [\\d.,]+ ${sizeUnit(wacz.length)} · PDF [\\d.,]+ ${sizeUnit(pdf.length)}$`),
-  );
-  assert.equal(
-    await sizes.getAttribute("title"),
-    `WACZ ${wacz.length.toLocaleString(
-      "en-US",
-    )} bytes · PDF ${pdf.length.toLocaleString("en-US")} bytes`,
-  );
-  const downloadEvent = page.waitForEvent("download");
-  await downloadLink.click();
-  const download = await downloadEvent;
-  assert.equal(download.suggestedFilename(), "upweb-123.wacz");
-  const downloadedPath = `${fixture}/viewer-${mode}.wacz`;
-  await download.saveAs(downloadedPath);
-  assert.deepEqual(await readFile(downloadedPath), wacz);
+  const downloads = page.getByRole("button", { name: "Download", exact: true });
+  const menu = page.getByRole("button", { name: "rwp-na", exact: true });
+  const quickOpen = page.getByRole("button", { name: "Open new block", exact: true });
+  await menu.click();
+  assert.equal(await page.locator("#archive-menu-panel a:visible").count(), 3);
+  await page.keyboard.press("Escape");
+  assert.equal(await menu.getAttribute("aria-expanded"), "false");
+  await downloads.click();
+  const pdfLink = page.locator("#download-pdf[href]");
+  const plainLink = page.locator("#download-plain[href]");
+  await plainLink.waitFor();
+  async function downloadFile(link, filename) {
+    const [download] = await Promise.all([page.waitForEvent("download"), link.click()]);
+    assert.equal(download.suggestedFilename(), filename);
+    assert.equal(await download.failure(), null);
+    return readFile(await download.path());
+  }
+  assert.deepEqual(await downloadFile(downloadLink, "upweb-123.wacz"), wacz);
+  assert.deepEqual(await downloadFile(pdfLink, "upweb-123.pdf"), pdf);
+  const plain = await downloadFile(plainLink, "upweb-123-plain.pdf");
+  const stripped = await PDFDocument.load(plain);
+  assert.equal(stripped.getPageCount(), (await PDFDocument.load(pdf)).getPageCount());
+  assert.equal(stripped.catalog.has(PDFName.of("AF")), false);
+  assert.equal(stripped.catalog.lookup(PDFName.of("Names")).has(PDFName.of("EmbeddedFiles")), false);
+  assert.equal(plain.includes(wacz), false);
+  for (const [part, bytes] of [["wacz", wacz], ["pdf", pdf], ["plain", plain]])
+    assert.equal(await page.locator(`#size-${part}`).getAttribute("title"), `${bytes.length.toLocaleString("en-US")} bytes`);
+  await page.screenshot({ path: `${fixture}/viewer-download-${mode}.png` });
+  await page.keyboard.press("Escape");
+  await quickOpen.click();
+  assert.equal(await open.evaluate((element) => element === document.activeElement), true);
+  await page.keyboard.press("Escape");
   const playerPage = split ? page.frameLocator(".replay-host") : page;
   capturedBlob = await playerPage
     .locator("replay-web-page")
@@ -328,7 +348,7 @@ try {
     `bytes=${capture.start}-${capture.start + capture.length - 1}`,
   ];
   assert.deepEqual(s3Ranges, ["cdn", "split"].includes(mode) ? [] : expected);
-  assert.deepEqual(cdnRanges, useS3 ? [] : expected);
+  assert.deepEqual(cdnRanges, useS3 ? [undefined] : [...expected, undefined]);
   const deadline = Date.now() + 15_000;
   while (
     Date.now() < deadline &&
@@ -374,10 +394,20 @@ try {
   if (!split) assert.equal(await capturedPage.evaluate(() => self.origin), "null");
   await assertFullPage(page);
   await page.screenshot({ path: `${fixture}/viewer-replay.png` });
-  await page.setViewportSize({ width: 390, height: 640 });
+  await page.setViewportSize({ width: 320, height: 640 });
   await assertFullPage(page);
-  await page.screenshot({ path: `${fixture}/viewer-mobile.png` });
-  await page.getByLabel("Are.na block URL or ID").fill("404");
+  await downloads.click();
+  const panel = await page.locator("#download-panel").boundingBox();
+  assert.ok(panel.x >= 0 && panel.x + panel.width <= 320);
+  await page.screenshot({ path: `${fixture}/viewer-mobile-download-${mode}.png` });
+  await quickOpen.click();
+  await page.screenshot({ path: `${fixture}/viewer-mobile-open-${mode}.png` });
+  await open.fill("are.na/channel/_-notes");
+  await page.getByRole("button", { name: "Open", exact: true }).click();
+  await page.waitForURL(/#channel\?ref=_-notes$/);
+  await page.getByText(/Sign in to Are.na to search/).waitFor();
+  await page.getByRole("link", { name: "rwp-na home" }).click();
+  await open.fill("404");
   await page.getByRole("button", { name: "Open archive" }).click();
   await page.getByText("This block was not found or is not public. Sign in to Are.na to open private blocks.").waitFor();
   assert.equal(await downloadLink.count(), 0);
@@ -531,6 +561,7 @@ try {
     const privateReplay = await nav;
     await privateReplay.getByRole("heading", { name: "First captured page" }).waitFor();
     assert.deepEqual(blockRequests.at(-1), [125, `Bearer ${token}`]);
+    await menu.click();
     await account.click();
     assert.equal(await remember.isChecked(), true);
     await page.getByText("Remembered on this browser.").waitFor();

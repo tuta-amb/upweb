@@ -11,7 +11,8 @@ await Promise.all(
 await mkdir(new URL("player/", host), { recursive: true });
 const result = await Bun.build({
   entrypoints: [new URL("viewer/app.mjs", root).pathname],
-  naming: "app.js",
+  naming: { entry: "app.js", chunk: "chunks/[name]-[hash].[ext]" },
+  splitting: true,
   outdir: dest.pathname,
   target: "browser",
   minify: true,

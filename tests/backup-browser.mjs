@@ -69,7 +69,7 @@ const server = createServer(
     if (serveOAuthViewer) {
       const path = new URL(req.url, REPLAY).pathname;
       const asset = ["/", "/oauth"].includes(path) ? "index.html" : path.slice(1);
-      if (!/^(index\.html|app\.js|viewer\.css|upweb\.css|isolated-replay\/ui\.js|fonts\/[\w.-]+\.woff2)$/.test(asset))
+      if (!/^(index\.html|app\.js|chunks\/[a-z0-9-]+\.js|viewer\.css|upweb\.css|isolated-replay\/ui\.js|fonts\/[\w.-]+\.woff2)$/.test(asset))
         return res.writeHead(404).end();
       let body = await readFile(resolve("dist/viewer", asset));
       if (asset === "index.html" && !allowRemember)

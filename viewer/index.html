@@ -15,25 +15,43 @@
     <script data-cfasync="false" src="./app.js" type="module"></script>
   </head>
   <body>
-    <header>
-      <a class="brand" href="#" aria-label="rwp-na home">rwp-na</a>
-      <nav aria-label="Viewer">
-        <a id="search-link" href="#search">Search</a>
-        <a id="channel-link" href="#channel">Channel</a>
-        <a id="my-channels-link" href="#my-channels" hidden>My channels</a>
-      </nav>
-      <button class="token-button" id="token-button" type="button">
-        <img id="token-avatar" width="20" height="20" alt="" referrerpolicy="no-referrer" hidden />
-        <span id="token-label">Sign in to Are.na</span>
-      </button>
-      <span id="archive-title" hidden></span>
-      <div id="quick-open"></div>
+    <header id="viewer-header">
+      <a class="brand" id="landing-brand" href="#" aria-label="rwp-na home">rwp-na</a>
+      <div id="landing-nav">
+        <nav id="viewer-nav" aria-label="Viewer">
+          <a id="search-link" href="#search">Search</a>
+          <a id="channel-link" href="#channel">Channel</a>
+          <a id="my-channels-link" href="#my-channels" hidden>My channels</a>
+        </nav>
+        <button class="token-button" id="token-button" type="button">
+          <img id="token-avatar" width="20" height="20" alt="" referrerpolicy="no-referrer" hidden />
+          <span id="token-label">Sign in to Are.na</span>
+        </button>
+      </div>
+      <div id="archive-info" hidden>
+        <div class="header-dropdown archive-menu">
+          <button class="header-control archive-brand" id="archive-menu-button" type="button" aria-expanded="false" aria-controls="archive-menu-panel">rwp-na <svg class="archive-icon chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg></button>
+          <div class="header-panel" id="archive-menu-panel" hidden>
+            <a id="archive-home" href="#">Home</a>
+          </div>
+        </div>
+        <span id="archive-title"></span>
+        <a class="header-control" id="archive-arena" target="_blank" rel="noopener noreferrer" aria-describedby="archive-title" hidden><span>On Are.na</span><svg class="archive-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5l-6 6m-.5-5H3.5v9h9V9" /></svg></a>
+      </div>
       <div id="archive-actions" hidden>
-        <span id="archive-sizes"></span>
-        <a id="archive-arena" target="_blank" rel="noopener noreferrer" aria-describedby="archive-title" hidden>On Are.na</a>
-        <a id="download" aria-label="Download archive (.wacz)" hidden>
-          <span class="download-long">Download archive (.wacz)</span><span class="download-short">Download .wacz</span>
-        </a>
+        <div class="header-dropdown">
+          <button class="header-control archive-download" id="download-button" type="button" aria-expanded="false" aria-controls="download-panel">Download <svg class="archive-icon chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg></button>
+          <div class="header-panel" id="download-panel" aria-label="Archive downloads" hidden>
+            <a id="download-pdf" aria-disabled="true"><span>PDF <small>With embedded WACZ</small></span><span id="size-pdf" class="download-size"></span></a>
+            <a id="download" aria-label="Download archive (.wacz)"><span>WACZ <small>Web archive only</small></span><span id="size-wacz" class="download-size"></span></a>
+            <a id="download-plain" aria-disabled="true"><span>Plain PDF <small>WACZ removed</small></span><span id="size-plain" class="download-size"></span></a>
+            <p id="download-status" role="status" hidden></p>
+          </div>
+        </div>
+        <div class="header-dropdown">
+          <button class="header-control archive-open" id="open-button" type="button" aria-expanded="false" aria-controls="quick-open">Open new block</button>
+          <div class="header-panel" id="quick-open" hidden></div>
+        </div>
       </div>
     </header>
     <dialog id="token-dialog" aria-labelledby="token-title">

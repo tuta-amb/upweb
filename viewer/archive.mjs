@@ -163,7 +163,31 @@ export async function openArchive(
       );
     }
   }
+  let original;
+  const originalPDF = () => original ??= (async () => {
+    const response = await request(cdn, 120_000);
+    if (response.status !== 200 || !response.body) throw new Error("Could not download the original PDF.");
+    const reader = response.body.getReader();
+    const parts = [];
+    let size = 0;
+    try {
+      while (true) {
+        signal.throwIfAborted();
+        const { value, done } = await reader.read();
+        if (done) break;
+        size += value.length;
+        if (size > MAX_CAP) throw new Error("The PDF is too large to download here.");
+        parts.push(value);
+      }
+    } finally { void reader.cancel().catch(() => {}); }
+    const blob = new Blob(parts, { type: "application/pdf" });
+    if (size < end || (pdfSize !== null && size !== pdfSize) || await blob.slice(0, 5).text() !== "%PDF-") {
+      throw new Error("The attachment did not match the original PDF.");
+    }
+    return blob;
+  })().catch((error) => { original = undefined; throw error; });
   return {
+    originalPDF,
     title: block.title || `Block ${id}`,
     source:
       typeof block.source?.url === "string" &&

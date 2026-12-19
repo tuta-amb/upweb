@@ -2,7 +2,7 @@ import { beginOAuth, consumeCallback, exchangeCode, SAVED_KEY, validToken } from
 import { SITE_SESSION, SESSION_CHANGED, SESSION_SYNCED, readSession } from "./remembered.mjs";
 import { credentialID } from "../src/upweb/credential.mjs";
 import { openArchive } from "./archive.mjs";
-import { blockPageURL, currentProfile } from "./arena.mjs";
+import { blockPageURL, currentProfile, identifyChannel } from "./arena.mjs";
 import { browse, browseState, clearBrowseResults } from "./browse.mjs";
 import { bridgeURL, mountCrossOrigin, mountReplay } from "./replay.mjs";
 import { legacyReplayIssue } from "./legacy-replay.mjs";
@@ -276,15 +276,111 @@ function sizeLabel(bytes) {
   return `${number.format(bytes)} ${units[unit]}`;
 }
 
-function showSizes(wacz, pdf) {
-  const label = $("archive-sizes");
-  label.textContent = `WACZ ${sizeLabel(wacz)} · PDF ${
-    pdf === null ? "unknown" : sizeLabel(pdf)
-  }`;
-  label.title = `WACZ ${exact.format(wacz)} bytes · PDF ${
-    pdf === null ? "size unknown" : `${exact.format(pdf)} bytes`
-  }`;
+const downloadRows = [["download-pdf", "size-pdf"], ["download", "size-wacz"], ["download-plain", "size-plain"]];
+const downloadURLs = new Set();
+let downloadState;
+
+function sizeFor(id, size) {
+  const label = $(id);
+  label.textContent = size == null ? "" : sizeLabel(size);
+  label.title = size == null ? "" : `${exact.format(size)} bytes`;
 }
+
+function setDownload(index, url, name, size) {
+  const [row, label] = downloadRows[index];
+  $(row).href = url;
+  $(row).download = name;
+  $(row).removeAttribute("aria-disabled");
+  sizeFor(label, size);
+}
+
+function resetDownloads() {
+  downloadState = null;
+  for (const url of downloadURLs) URL.revokeObjectURL(url);
+  downloadURLs.clear();
+  for (const [row, label] of downloadRows) {
+    $(row).removeAttribute("href");
+    $(row).removeAttribute("download");
+    $(row).setAttribute("aria-disabled", "true");
+    sizeFor(label, null);
+  }
+  $("download-status").hidden = true;
+  $("download-status").textContent = "";
+}
+
+async function preparePDFs() {
+  const state = downloadState;
+  if (!state || state.pending || state.ready) return;
+  state.pending = true;
+  const message = $("download-status");
+  message.hidden = false;
+  message.textContent = "Preparing PDFs…";
+  const track = (blob) => {
+    const url = URL.createObjectURL(blob);
+    downloadURLs.add(url);
+    return url;
+  };
+  try {
+    const pdf = await state.originalPDF();
+    if (downloadState !== state) return;
+    if (!$("download-pdf").hasAttribute("href"))
+      setDownload(0, track(pdf), `upweb-${state.id}.pdf`, pdf.size);
+    const { stripArchive } = await import("./plain-pdf.mjs");
+    const bytes = await stripArchive(await pdf.arrayBuffer(), new Uint8Array(await state.archive.arrayBuffer()));
+    if (downloadState !== state) return;
+    const plain = new Blob([bytes], { type: "application/pdf" });
+    setDownload(2, track(plain), `upweb-${state.id}-plain.pdf`, plain.size);
+    state.ready = true;
+    message.hidden = true;
+  } catch {
+    if (downloadState !== state) return;
+    message.textContent = $("download-pdf").hasAttribute("href")
+      ? "Plain PDF unavailable. Close and reopen Download to retry."
+      : "PDF downloads unavailable. Close and reopen Download to retry.";
+  } finally { state.pending = false; }
+}
+
+const disclosures = [
+  [$("archive-menu-button"), $("archive-menu-panel")],
+  [$("download-button"), $("download-panel")],
+  [$("open-button"), $("quick-open")],
+];
+let currentDisclosure;
+function closeDisclosure(restore = false) {
+  if (!currentDisclosure) return;
+  const [button, panel] = currentDisclosure;
+  currentDisclosure = null;
+  button.setAttribute("aria-expanded", "false");
+  panel.hidden = true;
+  if (restore) button.focus();
+}
+for (const pair of disclosures) {
+  const [button, panel] = pair;
+  button.addEventListener("click", () => {
+    if (currentDisclosure === pair) return closeDisclosure();
+    closeDisclosure();
+    currentDisclosure = pair;
+    button.setAttribute("aria-expanded", "true");
+    panel.hidden = false;
+    if (button === $("open-button")) $("block").focus();
+    if (button === $("download-button")) void preparePDFs();
+  });
+}
+document.addEventListener("click", (event) => {
+  if (currentDisclosure && !currentDisclosure.some((element) => element.contains(event.target))) closeDisclosure();
+});
+document.addEventListener("focusin", (event) => {
+  if (currentDisclosure && !currentDisclosure.some((element) => element.contains(event.target))) closeDisclosure();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && currentDisclosure && !tokenDialog.open) {
+    event.preventDefault();
+    closeDisclosure(true);
+  }
+});
+$("archive-menu-panel").addEventListener("click", (event) => {
+  if (event.target.closest("a, button")) closeDisclosure(true);
+});
 
 function identify(input) {
   const candidate = input.trim();
@@ -308,10 +404,13 @@ function status(message, error = false) {
 function setReplayMode(title, id) {
   const loaded = title !== undefined;
   document.body.classList.toggle("loaded", loaded);
-  $("archive-actions").hidden = !loaded;
+  closeDisclosure();
+  $("archive-info").hidden = $("archive-actions").hidden = !loaded;
+  $("landing-brand").hidden = $("landing-nav").hidden = loaded;
+  const nav = $(loaded ? "archive-menu-panel" : "landing-nav");
+  if ($("viewer-nav").parentElement !== nav) nav.append($("viewer-nav"), $("token-button"));
   $("intro").hidden = loaded;
   const archiveTitle = $("archive-title");
-  archiveTitle.hidden = !loaded;
   archiveTitle.textContent = archiveTitle.title = title ?? "";
   const arenaLink = $("archive-arena");
   const arenaPage = loaded ? blockPageURL(id) : null;
@@ -320,6 +419,8 @@ function setReplayMode(title, id) {
   else arenaLink.removeAttribute("href");
   const form = $("open");
   const destination = $(loaded ? "quick-open" : "landing-open");
+  form.querySelector("button[type=submit]").textContent = loaded ? "Open" : "Open archive";
+  $("block").placeholder = loaded ? "are.na/block/123456" : "https://www.are.na/block/123456";
   if (form.parentElement !== destination) {
     const focused = document.activeElement;
     destination.append(form);
@@ -331,10 +432,7 @@ async function load() {
   active?.abort();
   const profile = checkProfile();
   clearBrowseResults();
-  const download = $("download");
-  download.hidden = true;
-  download.removeAttribute("href");
-  download.removeAttribute("download");
+  resetDownloads();
   $("replay").replaceChildren();
   $("replay-note").hidden = true;
   if (objectURL) URL.revokeObjectURL(objectURL);
@@ -360,7 +458,7 @@ async function load() {
   $("block").value = hash;
   status("Checking the block and archive…");
   try {
-    const { title, source, archive, pdfSize } = await openArchive(hash, {
+    const { title, source, archive, pdfSize, originalPDF } = await openArchive(hash, {
       signal: request.signal,
       proxy,
       token,
@@ -368,10 +466,9 @@ async function load() {
     });
     request.signal.throwIfAborted();
     objectURL = URL.createObjectURL(archive);
-    showSizes(archive.size, pdfSize);
-    download.href = objectURL;
-    download.download = `upweb-${hash}.wacz`;
-    download.hidden = false;
+    downloadState = { id: hash, originalPDF, archive };
+    setDownload(1, objectURL, `upweb-${hash}.wacz`, archive.size);
+    sizeFor("size-pdf", pdfSize);
     setReplayMode(title, hash);
     status(title);
     if (host) {
@@ -389,10 +486,13 @@ async function load() {
 
 $("open").addEventListener("submit", (event) => {
   event.preventDefault();
-  const id = identify($("block").value);
-  if (!id) return status("Enter an Are.na block URL or numeric ID.", true);
-  if (location.hash === `#${id}`) void load();
-  else location.hash = id;
+  const value = $("block").value;
+  const id = identify(value);
+  const channel = !id && /^(?:https?:\/\/)?(?:www\.)?are\.na\//i.test(value.trim()) && identifyChannel(value);
+  const target = id ? `#${id}` : channel ? `#channel?${new URLSearchParams({ ref: channel })}` : null;
+  if (!target) return status("Enter an Are.na block URL or numeric ID.", true);
+  if (location.hash === target) void load();
+  else location.hash = target;
 });
 window.addEventListener("hashchange", load);
 window.addEventListener("upweb:refresh", load);
