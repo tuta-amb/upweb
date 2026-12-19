@@ -201,26 +201,17 @@ function sharedBuild(
 
 // ===========================================================================
 const extensionWebConfig = (env, argv) => {
-  const icon = argv.mode === "production" ? "icon.png" : "icon-dev.png";
-
-  const generateManifest = (name, value) => {
-    switch (value) {
-      case "$VERSION":
-        return AWP_PACKAGE.version;
-
-      case "$ICON":
-        return icon;
-    }
-
-    return value;
-  };
+  const generateManifest = (_name, value) =>
+    value === "$VERSION" ? AWP_PACKAGE.version : value;
 
   const plugins = [
     new GenerateJsonPlugin("manifest.json", manifest, generateManifest, 2),
   ];
 
   const copy = [
-    { from: "static", to: "./" },
+    { from: "static", to: "./", globOptions: { ignore: ["**/static/icon.png"] } },
+    { from: "src/assets/brand/upweb", to: "icons/" },
+    { from: "src/assets/brand/upweb/upweb-128.png", to: "icon.png" },
     { from: "node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2", to: "fonts/" },
     { from: "node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-600-normal.woff2", to: "fonts/" },
     { from: "node_modules/@fontsource/ibm-plex-sans/LICENSE", to: "fonts/" },

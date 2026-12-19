@@ -19,6 +19,7 @@ import "./coll-index";
 import { BtrixClient } from "./upload";
 
 import wrRec from "../assets/icons/recLogo.svg";
+import upwebLogo from "../assets/brand/upweb/upweb.svg";
 import awpLogo from "../assets/brand/archivewebpage-icon-color.svg";
 import awpBrandLockupColor from "../assets/brand/archivewebpage-lockup-color.svg";
 import prettyBytes from "pretty-bytes";
@@ -32,6 +33,7 @@ import {
 import { getLocalOption, setLocalOption } from "../localstorage";
 import { type BtrixOpts } from "../types";
 
+const IS_EXTENSION = location.protocol === "chrome-extension:";
 const VERSION = __AWP_VERSION__;
 
 const DEFAULT_GATEWAY_URL = "https://w3s.link/ipfs/";
@@ -70,6 +72,8 @@ class ArchiveWebApp extends ReplayWebApp {
 
   constructor() {
     super();
+
+    if (IS_EXTENSION) document.title = this.appName;
 
     this.navMenuShown = false;
     this.showCollDrop = false;
@@ -158,7 +162,7 @@ class ArchiveWebApp extends ReplayWebApp {
   }
 
   get appName() {
-    return "ArchiveWeb.page";
+    return IS_EXTENSION ? "upweb" : "ArchiveWeb.page";
   }
 
   static get properties() {
@@ -473,6 +477,14 @@ class ArchiveWebApp extends ReplayWebApp {
   }
 
   renderNavBrand() {
+    if (IS_EXTENSION) {
+      return html`<fa-icon
+          .svg=${upwebLogo}
+          size="1.25rem"
+          aria-hidden="true"
+        ></fa-icon>
+        <strong style="margin-inline-start: 0.5rem">upweb</strong>`;
+    }
     return html` <fa-icon
       .svg="${awpBrandLockupColor}"
       size=""
@@ -528,8 +540,7 @@ class ArchiveWebApp extends ReplayWebApp {
               </button>
               <div class="rightbar">
                 <div class="infomsg is-hidden-mobile">
-                  The ArchiveWeb.page ${IS_APP ? "App" : "Extension"} allows you
-                  to archive webpages directly in your browser!
+                  ${this.appName} archives webpages directly in your browser.
                 </div>
                 <button
                   class="button is-small"
@@ -944,7 +955,7 @@ class ArchiveWebApp extends ReplayWebApp {
   renderAbout() {
     return html` <sl-dialog
       class="about-dialog"
-      label=${`About ArchiveWeb.page ${this.getDeployType()}`}
+      label=${`About ${this.appName} ${this.getDeployType()}`}
       ?open=${this.showAbout}
       @sl-after-hide=${this.onAboutClose}
     >
@@ -952,8 +963,8 @@ class ArchiveWebApp extends ReplayWebApp {
         <div class="has-text-centered" style="width: 220px">
           <fa-icon
             size="3rem"
-            .svg=${awpLogo}
-            aria-label="ArchiveWeb.page Logo"
+            .svg=${IS_EXTENSION ? upwebLogo : awpLogo}
+            aria-label=${`${this.appName} logo`}
             role="img"
           ></fa-icon>
           <div style="font-size: smaller; margin-bottom: 1em">
@@ -963,13 +974,12 @@ class ArchiveWebApp extends ReplayWebApp {
         ${IS_APP
           ? html`
               <p>
-                ArchiveWeb.page App is a standalone app for Mac, Windows and
+                ${this.appName} App is a standalone app for Mac, Windows and
                 Linux that allows users to archive webpages as they browse
               </p>
             `
           : html` <p>
-              ArchiveWeb.page allows users to archive webpages directly in your
-              browser!
+              ${this.appName} archives webpages directly in your browser.
             </p>`}
       </div>
 
@@ -981,8 +991,14 @@ class ArchiveWebApp extends ReplayWebApp {
         for more info on how to use this tool.
       </p>
 
+      ${IS_EXTENSION
+        ? html`<p>
+            <a href="https://github.com/tuta-amb/upweb" target="_blank">upweb source code</a>.
+            upweb is a fork of ArchiveWeb.page by Webrecorder.
+          </p>`
+        : ""}
       <p>
-        Full source code is available at:
+        ${IS_EXTENSION ? "Upstream source code:" : "Full source code is available at:"}
         <a href="https://github.com/webrecorder/archiveweb.page" target="_blank"
           >https://github.com/webrecorder/archiveweb.page</a
         >
@@ -998,15 +1014,15 @@ class ArchiveWebApp extends ReplayWebApp {
 
       <h3>Privacy Policy</h3>
       <p class="is-size-7">
-        ArchiveWeb.page allows users to archive what they browse, storing
-        captured data directly in the browser. Users can downloaded this data as
+        ${this.appName} allows users to archive what they browse, storing
+        captured data directly in the browser. Users can download this data as
         files to their hard drive. Users can also delete any and all archived
-        data at any time. ArchiveWeb.page does not collect any usage or tracking
+        data at any time. ${this.appName} does not collect any usage or tracking
         data.
       </p>
 
       <p class="is-size-7">
-        ArchiveWeb.page includes an experimental sharing option for each archive
+        ${this.appName} includes an experimental sharing option for each archive
         collection. Users can choose to share select archives on a peer-to-peer
         network (IPFS) via a unique id. Once shared on this network, the data
         may become accessible to others. All archived items are private and not
