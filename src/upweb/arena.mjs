@@ -110,7 +110,7 @@ export function arena(token, fetcher = fetch) {
   }
 
   return {
-    async suggestChannels(query, signal) {
+    async suggestChannels(query, { signal, ownedOnly = false } = {}) {
       ownedCatalog ??= readOwnedChannels().catch((error) => {
         ownedCatalog = undefined;
         throw error;
@@ -118,7 +118,7 @@ export function arena(token, fetcher = fetch) {
       const terms = fold(query).split(/\s+/).filter(Boolean);
       const catalog = ownedCatalog;
       const search = async () => {
-        if (!terms.length || premiumSearchUnavailable) return [];
+        if (ownedOnly || !terms.length || premiumSearchUnavailable) return [];
         const params = new URLSearchParams({
           query,
           type: "Channel",
@@ -167,7 +167,7 @@ export function arena(token, fetcher = fetch) {
           ...items.filter((item) => item.owned),
           ...items.filter((item) => !item.owned),
         ].slice(0, 8),
-        ownedOnly: premiumSearchUnavailable,
+        premiumSearchUnavailable,
       };
     },
     getChannel: (slug) => api(`/channels/${encodeURIComponent(slug)}`, "GET"),

@@ -24,6 +24,8 @@ a { color: var(--link); }
 #state { min-height: 21px; margin-block: 12px 4px; }
 #state[data-error] { border-inline-start: 3px solid #da1e28; padding-inline-start: 8px; }
 
+.channel-label { display: flex; align-items: baseline; justify-content: space-between; gap: 0 12px; flex-wrap: wrap; }
+.channel-label label { margin-block: 4px; }
 #channelOptions { margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-block-start: 0; max-height: 13rem; overflow: auto; }
 #channelOptions li { display: grid; gap: 0; padding: 4px 8px; background: var(--layer); cursor: pointer; overflow-wrap: anywhere; }
 #channelOptions li + li { border-block-start: 1px solid var(--bg); }

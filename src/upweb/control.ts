@@ -503,14 +503,25 @@ function resetDestinationReview() {
 const closeChannelPicker = setupChannelPicker(
   input("channel"),
   input("token"),
+  input("ownedChannels"),
   $("channelOptions"),
   $("channelHint"),
   resetDestinationReview,
 );
 input("silent").addEventListener("change", resetDestinationReview);
+input("ownedChannels").addEventListener("change", () => {
+  void chrome.storage.local
+    .set({ upwebOwnedChannels: input("ownedChannels").checked })
+    .catch(() => status("Could not save the channel suggestion filter.", true));
+});
 bind("upload", async () => {
   closeChannelPicker();
-  const fields = [input("channel"), input("token"), input("silent")];
+  const fields = [
+    input("channel"),
+    input("token"),
+    input("silent"),
+    input("ownedChannels"),
+  ];
   for (const field of fields) field.disabled = true;
   try {
     await confirmUpload();
@@ -546,12 +557,14 @@ async function init() {
   });
   const prefs = await chrome.storage.local.get({
     upwebChannel: "",
+    upwebOwnedChannels: false,
     upwebCap: DEFAULT_CAP,
     upwebSilent: true,
     upwebStyles: true,
     upwebToken: "",
   });
   input("channel").value = prefs.upwebChannel;
+  input("ownedChannels").checked = prefs.upwebOwnedChannels;
   input("cap").value = String(prefs.upwebCap / 1e6);
   input("styles").checked = prefs.upwebStyles;
   input("silent").checked = prefs.upwebSilent;
