@@ -48,6 +48,7 @@ let injected = false;
 let busy = false;
 let trackTimer: number | undefined;
 let blockID: number | undefined;
+let replayLinked = false;
 let createUncertain = false;
 let reviewed:
   | {
@@ -352,8 +353,7 @@ async function confirmUpload() {
     await chrome.storage.local.set({ upwebToken: token });
   else await chrome.storage.local.remove("upwebToken");
   if (blockID) {
-    await account.linkBlock(blockID);
-    await verifyUpload(account, blockID);
+    await finishUpload(account, blockID);
     return;
   }
   if (
@@ -415,37 +415,71 @@ async function confirmUpload() {
     );
   blockID = block.id;
   createUncertain = false;
-  button.textContent = "Retry adding replay link";
-  status(`Created block ${blockID}. Adding its replay link…`);
-  try {
-    await account.linkBlock(blockID);
-  } catch (error) {
-    throw new Error(
-      `Block ${blockID} exists, but setting the replay link failed: ${String(
-        error,
-      )}. Retry the link without creating a new block.`,
-    );
-  }
-  await verifyUpload(account, blockID);
+  await finishUpload(account, blockID);
 }
 
-async function verifyUpload(account: ReturnType<typeof arena>, id: number) {
-  status(`Checking Are.na block ${id}…`);
-  const block = await account.getBlock(id);
-  if (
-    block.metadata?.wacz_start !== packaged?.start ||
-    block.metadata?.wacz_length !== packaged?.length
-  ) {
-    throw new Error(
-      `Block ${id} exists, but Are.na did not echo the archive range. Inspect the block before retrying.`,
-    );
+async function finishUpload(account: ReturnType<typeof arena>, id: number) {
+  const button = $("upload");
+  if (!replayLinked) {
+    button.textContent = "Retry adding replay link";
+    status(`Created block ${id}. Adding its replay link…`);
+    try {
+      await account.linkBlock(id);
+      replayLinked = true;
+    } catch (error) {
+      throw new Error(
+        `Block ${id} exists, but setting the replay link failed: ${String(
+          error,
+        )}. Retry the link without creating a new block.`,
+      );
+    }
   }
-  $("upload").hidden = true;
-  status(
-    block.state === "available"
-      ? `Saved block ${id}.`
-      : `Saved block ${id}. Are.na is still processing the attachment.`,
-  );
+
+  button.textContent = "Check Are.na upload";
+  status(`Checking Are.na block ${id}…`);
+  let block = await account.getBlock(id);
+  for (const delay of [500, 1500, 4000]) {
+    if (block.state !== "processing") break;
+    status(
+      `Are.na is still processing block ${id}. Keeping the local capture…`,
+    );
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    block = await account.getBlock(id);
+  }
+  if (block.state === "processing") {
+    status(`Block ${id} is still processing. The local capture was kept.`);
+  } else if (
+    !packaged ||
+    block.id !== id ||
+    block.state !== "available" ||
+    block.type !== "Attachment" ||
+    block.attachment?.content_type !== "application/pdf" ||
+    !block.attachment.url ||
+    block.metadata?.wacz_start !== packaged.start ||
+    block.metadata?.wacz_length !== packaged.length
+  ) {
+    status(
+      `Could not verify the PDF and archive range on block ${id}. The local capture was kept.`,
+      true,
+    );
+  } else {
+    try {
+      // Remove only this recording, via the same service worker that exported it.
+      const response = await fetch(
+        `./w/api/c/${encodeURIComponent(collection)}`,
+        { method: "DELETE", signal: AbortSignal.timeout(8000) },
+      );
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      collection = "";
+      wacz = undefined;
+      $("saveWacz").hidden = true;
+      button.hidden = true;
+      status(`Saved block ${id}. Local WACZ copy removed.`);
+    } catch {
+      button.textContent = "Retry local cleanup";
+      status(`Saved block ${id}. Could not confirm local cleanup.`, true);
+    }
+  }
   const link = document.createElement("a");
   link.href = `https://www.are.na/block/${id}`;
   link.target = "_blank";

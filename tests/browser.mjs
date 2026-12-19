@@ -314,6 +314,218 @@ try {
   const pdf = await readFile(resolve(files, "embedded.pdf"));
   const wacz = await readFile(resolve(files, "archive.wacz"));
   assert.equal(hash(pdf.subarray(start, start + wacz.length)), hash(wacz));
+  const listCaptures = () =>
+    control.evaluate(
+      async () => (await (await fetch("/w/api/coll-index")).json()).colls,
+    );
+  const [capture] = await listCaptures();
+  assert.ok(capture?.id, "Local save must keep the recording in upweb");
+  const unrelated = await control.evaluate(async () =>
+    (
+      await fetch("/w/api/c/create", {
+        method: "POST",
+        body: JSON.stringify({
+          metadata: { title: "Unrelated local recording" },
+        }),
+      })
+    ).json(),
+  );
+  assert.ok(unrelated?.id && unrelated.id !== capture.id);
+  const captureStorage = () =>
+    control.evaluate(
+      async (id) =>
+        (await indexedDB.databases()).some(({ name }) => name === `db:${id}`),
+      capture.id,
+    );
+  assert.ok(await captureStorage());
+  await control.evaluate(
+    ({ start, length }) => {
+      const originalFetch = window.fetch.bind(window);
+      window.testUploadCalls = [];
+      window.testUploadStage = "presign-error";
+      const files = ["application/pdf", "image/png"].map(
+        (content_type, index) => ({
+          content_type,
+          upload_url: `https://s3.amazonaws.com/arena_images-temp/uploads/fixture-${index}`,
+          key: `uploads/fixture-${index}`,
+        }),
+      );
+      window.fetch = async (input, init) => {
+        const url = new URL(String(input), location.href);
+        const stage = window.testUploadStage;
+        const method = init?.method ?? "GET";
+        let body;
+        if (url.origin === "https://s3.amazonaws.com") {
+          const digest = await crypto.subtle.digest(
+            "SHA-256",
+            await init.body.arrayBuffer(),
+          );
+          body = {
+            sha256: new Uint8Array(digest).toHex(),
+            type: init.body.type,
+          };
+          window.testUploadCalls.push({ method, path: url.pathname, body });
+          return new Response(null, { status: 200 });
+        }
+        if (url.origin === location.origin && method === "DELETE") {
+          window.testUploadCalls.push({ method, path: url.pathname });
+          if (stage === "cleanup-error")
+            return new Response(null, { status: 500 });
+        }
+        if (
+          url.origin !== "https://api.are.na" ||
+          url.pathname.startsWith("/v3/channels/")
+        )
+          return originalFetch(input, init);
+        if (init.body) body = JSON.parse(init.body);
+        window.testUploadCalls.push({ method, path: url.pathname, body });
+        switch (`${method} ${url.pathname}`) {
+          case "POST /v3/uploads/presign":
+            if (stage === "presign-error")
+              return new Response(null, { status: 500 });
+            return Response.json({ files });
+          case "POST /v3/blocks":
+            return Response.json({ id: 234 });
+          case "PUT /v3/blocks/234":
+            if (stage === "link-error")
+              return new Response(null, { status: 500 });
+            return Response.json({ id: 234 });
+          case "GET /v3/blocks/234":
+            if (stage === "processing")
+              return Response.json({ id: 234, state: "processing" });
+            return Response.json({
+              id: 234,
+              state: stage === "processing-failed" ? "failed" : "available",
+              type: "Attachment",
+              attachment: {
+                url: "https://attachments.are.na/234/archive.pdf",
+                content_type: "application/pdf",
+              },
+              metadata: {
+                wacz_start: start,
+                wacz_length: stage === "wrong-range" ? length - 1 : length,
+              },
+            });
+          default:
+            throw new Error(
+              `Unexpected fixture endpoint: ${method} ${url.pathname}`,
+            );
+        }
+      };
+    },
+    { start, length: wacz.length },
+  );
+
+  const setStage = (stage) =>
+    control.evaluate((value) => {
+      window.testUploadStage = value;
+    }, stage);
+  const getCalls = () => control.evaluate(() => window.testUploadCalls);
+  const confirm = control.locator("#upload");
+  const saveWacz = control.getByRole("button", { name: "Save WACZ locally" });
+  await confirm.click();
+  await control.getByText(/presign returned HTTP 500/).waitFor();
+  assert.ok(await captureStorage());
+  assert.ok(await saveWacz.isVisible());
+
+  await setStage("link-error");
+  await confirm.click();
+  await control.getByText(/setting the replay link failed/).waitFor();
+  assert.ok(await captureStorage());
+  assert.ok(await saveWacz.isVisible());
+
+  await setStage("processing");
+  await confirm.click();
+  await control.getByText(/still processing.*local capture/i).waitFor();
+  assert.ok(await captureStorage());
+  assert.ok(await saveWacz.isVisible());
+  // Let the same verification pass see the failed processing result.
+  await setStage("processing-failed");
+  await control
+    .getByText(/Could not verify the PDF and archive range/)
+    .waitFor();
+  assert.ok(await captureStorage());
+
+  await setStage("wrong-range");
+  await confirm.click();
+  await control
+    .getByText(/Could not verify the PDF and archive range/)
+    .waitFor();
+  assert.ok(await captureStorage());
+  assert.ok(await saveWacz.isVisible());
+  assert.equal(
+    (await getCalls()).filter(({ method }) => method === "DELETE").length,
+    0,
+  );
+
+  await setStage("cleanup-error");
+  await confirm.click();
+  await control.getByText(/Could not confirm local cleanup/).waitFor();
+  assert.ok(await captureStorage());
+  assert.ok(await saveWacz.isVisible());
+
+  await setStage("available");
+  await confirm.click();
+  await control.getByText(/Saved block 234. Local WACZ copy removed/).waitFor();
+  assert.equal(await captureStorage(), false);
+  assert.deepEqual(
+    (await listCaptures()).map(({ id }) => id),
+    [unrelated.id],
+  );
+  assert.equal(await saveWacz.isVisible(), false);
+  assert.equal(await confirm.isVisible(), false);
+  assert.equal(
+    await control
+      .getByRole("link", { name: "Open block" })
+      .getAttribute("href"),
+    "https://www.are.na/block/234",
+  );
+
+  const uploadCalls = await getCalls();
+  const creates = uploadCalls.filter(
+    ({ method, path }) => method === "POST" && path === "/v3/blocks",
+  );
+  assert.equal(creates.length, 1, "Retries must not create duplicate blocks");
+  assert.deepEqual(creates[0].body.channel_ids, [ownChannel.id]);
+  assert.equal(creates[0].body.metadata.wacz_start, start);
+  assert.equal(creates[0].body.metadata.wacz_length, wacz.length);
+  assert.deepEqual(
+    uploadCalls
+      .filter(
+        ({ method, path }) => method === "PUT" && path === "/v3/blocks/234",
+      )
+      .map(({ body }) => body.description),
+    [
+      "View the full web archive in your browser ==[here](https://rwp-na.stag.lol/#234)==",
+      "View the full web archive in your browser ==[here](https://rwp-na.stag.lol/#234)==",
+    ],
+  );
+  const storedAssets = uploadCalls.filter(({ path }) =>
+    path.startsWith("/arena_images-temp/"),
+  );
+  assert.deepEqual(
+    storedAssets
+      .map(({ body }) => body)
+      .sort((a, b) => a.type.localeCompare(b.type)),
+    [
+      { type: "application/pdf", sha256: hash(pdf) },
+      { type: "image/png", sha256: hash(png) },
+    ],
+  );
+  const savedPdf = control.waitForEvent("download");
+  await control.getByRole("button", { name: "Save PDF locally" }).click();
+  await (await savedPdf).saveAs(resolve(files, "post-upload.pdf"));
+  assert.equal(
+    hash(await readFile(resolve(files, "post-upload.pdf"))),
+    hash(pdf),
+  );
+  await control.screenshot({
+    path: resolve(files, "uploaded-ui.png"),
+    fullPage: true,
+  });
+  console.log(
+    "Are.na fixture: local saves and failures keep the recording, verified upload clears only that recording, PDF remains byte-exact.",
+  );
   await writeFile(
     resolve(files, "capture.json"),
     JSON.stringify({
