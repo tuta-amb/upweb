@@ -16,6 +16,7 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
 const input = (id: string) => $<HTMLInputElement>(id);
 const tab = Number(new URLSearchParams(location.search).get("tab"));
 const debuggee = { tabId: tab };
+const TRANSFER_QUIET_MS = 2_000;
 const PROCESSING_WINDOW_MS = 30_000;
 const PROCESSING_POLL_MS = 2_000;
 const decoder = (data: string): Uint8Array =>
@@ -290,8 +291,8 @@ bind("finish", async () => {
   wacz = new Uint8Array(await response.arrayBuffer());
   $("record").hidden = true;
   $("results").hidden = false;
+  void refreshAreNa();
   await pack();
-  void refreshAreNa(true);
 });
 
 async function pack() {
@@ -346,7 +347,7 @@ async function confirmUpload() {
     throw new Error(
       "The last create request did not confirm a block ID. Check the destination channel before trying a new capture.",
     );
-  const token = await arenaSession(true);
+  const token = await arenaSession();
   const slug = input("channel").value.trim();
   const silent = input("silent").checked;
   if (!token)
@@ -404,33 +405,58 @@ async function confirmUpload() {
       "The destination changed. Review it again before uploading.",
     );
   }
-  status("Preparing secure upload…");
-  await guardUploadRedirects();
   const { bytes, start, length } = packaged;
   const progress = $<HTMLProgressElement>("uploadProgress");
   const transfer = $("uploadTransfer");
-  const [value, coverURL] = await account.uploadAssets(
-    new Blob([bytes], { type: "application/pdf" }),
-    cover,
-    filename(),
-    cap(),
-    {
-      put: putAsset,
-      onProgress: (loaded, total) => {
-        const percent = total ? Math.floor((100 * loaded) / total) : 0;
-        if (transfer.hidden) {
-          status("Uploading PDF and cover…");
-          transfer.hidden = false;
-        }
-        if (percent === 100 && progress.value !== 100)
-          status("Bytes sent. Waiting for storage to confirm…");
-        progress.value = percent;
-        $("uploadPercent").textContent = `${percent}%`;
+  const detail = $("uploadDetail");
+  status("Preparing secure upload…");
+  detail.textContent = "Getting upload URLs…";
+  progress.removeAttribute("value");
+  transfer.hidden = false;
+  let quietTimer: number | undefined;
+  const waitForBytes = (label: string) => {
+    detail.textContent = label || "Waiting for byte counts…";
+    quietTimer = window.setTimeout(() => {
+      // An S3 response may still be pending even when the renderer gets no
+      // further XHR events. Do not infer that any unseen bytes were sent.
+      status("Still uploading or waiting for storage…");
+      detail.textContent = label ? `${label} · waiting for an update` : "Waiting for an update…";
+    }, TRANSFER_QUIET_MS);
+  };
+  const [value, coverURL] = await (async () => {
+    await guardUploadRedirects();
+    return account.uploadAssets(
+      new Blob([bytes], { type: "application/pdf" }),
+      cover,
+      filename(),
+      cap(),
+      {
+        put: putAsset,
+        onProgress: (loaded, total) => {
+          window.clearTimeout(quietTimer);
+          if (loaded === 0) {
+            // A fast or buffered upload can finish between XHR samples. Until
+            // Chrome reports bytes, show activity without inventing a percent.
+            status("Uploading PDF and cover…");
+            waitForBytes("");
+            return;
+          }
+          const percent = (100 * loaded) / total;
+          progress.value = percent;
+          if (loaded === total) {
+            status("Bytes sent. Waiting for storage to confirm…");
+            detail.textContent = "100% sent · waiting for storage";
+          } else {
+            status("Uploading PDF and cover…");
+            waitForBytes(percent < 1 ? "<1%" : `${Math.floor(percent)}%`);
+          }
+        },
       },
-    },
-  ).finally(() => {
+    );
+  })().finally(() => {
+    window.clearTimeout(quietTimer);
     transfer.hidden = true;
-    progress.value = 0;
+    progress.removeAttribute("value");
   });
   status("Creating the Are.na block…");
   const payload = blockPayload({
@@ -532,12 +558,33 @@ async function finishUpload(account: ReturnType<typeof arena>, id: number) {
   link.textContent = "Open block";
   $("state").append(" ", link);
 }
-async function arenaSession(readSaved = false) {
-  const result = await chrome.runtime.sendMessage({
-    upwebAuth: readSaved ? "read-saved" : "read",
-  });
-  if (result?.error) throw new Error(result.error);
-  return (result?.token ?? "") as string;
+let authRead = 0;
+async function arenaSession(rejected = false) {
+  const read = ++authRead;
+  const signIn = $("arenaSignIn");
+  const state = $("arenaAuthState");
+  try {
+    // Display, suggestions and upload all depend on the same broker read.
+    // It still validates a remembered session through the viewer gate.
+    const result = await chrome.runtime.sendMessage({ upwebAuth: "read-saved" });
+    if (result?.error) throw new Error(result.error);
+    const token = (result?.token ?? "") as string;
+    if (read === authRead) {
+      signIn.hidden = !!token;
+      state.textContent = token
+        ? "Signed in to Are.na."
+        : rejected
+          ? "Are.na rejected this sign-in. Sign in again to upload."
+          : "Not signed in.";
+    }
+    return token;
+  } catch (error) {
+    if (read === authRead) {
+      state.textContent = (error as Error).message;
+      signIn.hidden = false;
+    }
+    throw error;
+  }
 }
 
 function arenaForSession(token: string) {
@@ -548,23 +595,13 @@ function arenaForSession(token: string) {
         credential: await credentialID(token),
       })
       .catch(() => {});
-    await refreshAreNa();
-    $("arenaAuthState").textContent =
-      "Are.na rejected this sign-in. Sign in again to upload.";
+    await refreshAreNa(true);
   });
 }
 
-async function refreshAreNa(readSaved = false) {
-  try {
-    const token = await arenaSession(readSaved);
-    $("arenaAuthState").textContent = token
-      ? "Signed in to Are.na."
-      : "Not signed in.";
-    $("arenaSignIn").hidden = !!token;
-  } catch (error) {
-    $("arenaAuthState").textContent = (error as Error).message;
-    $("arenaSignIn").hidden = false;
-  }
+async function refreshAreNa(rejected = false) {
+  // arenaSession already rendered any error; do not replace an API error.
+  await arenaSession(rejected).catch(() => {});
 }
 bind("arenaSignIn", async () => {
   const result = await chrome.runtime.sendMessage({ upwebAuth: "sign-in" });
@@ -584,7 +621,7 @@ function resetDestinationReview() {
 const closeChannelPicker = setupChannelPicker(
   input("channel"),
   async () => {
-    const token = await arenaSession(true);
+    const token = await arenaSession();
     return token ? arenaForSession(token) : undefined;
   },
   input("ownedChannels"),

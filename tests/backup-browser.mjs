@@ -320,9 +320,14 @@ try {
   await site.evaluate(() => { window.upwebAreNaSession = () => Promise.resolve("untrusted-fixture"); });
   assert.equal(await getToken(after), undefined, "the extension does not consult other origins");
 
-  await after.locator("#results").evaluate((el) => { el.hidden = false; });
+  await after.locator("#results").evaluate((el) => {
+    el.hidden = false;
+    window.dispatchEvent(new Event("focus"));
+  });
+  const signIn = after.getByRole("button", { name: "Sign in to Are.na" });
+  await signIn.waitFor();
   const opened = ctx.waitForEvent("page");
-  await after.getByRole("button", { name: "Sign in to Are.na" }).click();
+  await signIn.click();
   const fromExtension = await opened;
   await fromExtension.getByRole("checkbox", { name: /Remember sign-in/ }).check();
   await fromExtension.getByRole("button", { name: "Continue to Are.na" }).click();

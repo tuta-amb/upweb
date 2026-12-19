@@ -7,6 +7,9 @@ import { createHash } from "node:crypto";
 import { createServer as createTLSServer } from "node:https";
 import { execFileSync } from "node:child_process";
 import { chromium } from "playwright-core";
+import { REPLAY } from "../src/upweb/arena.mjs";
+import { EXT_SESSION, SITE_SESSION } from "../viewer/remembered.mjs";
+import { mockOAuth } from "./oauth-fixture.mjs";
 
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const countColor = (page, png, rgb) =>
@@ -55,9 +58,29 @@ execFileSync("openssl", [
 ], { stdio: "ignore" });
 const storedAssets = [];
 const redirected = [];
+const viewerHost = new URL(REPLAY).hostname;
+let viewerLoads = 0;
+const oauthToken = "fixture-upload-oauth-token";
 let storageMode = "redirect";
 let releaseStorage;
-const store = createTLSServer({ key: await readFile(tlsKey), cert: await readFile(tlsCert) }, (req, res) => {
+const store = createTLSServer({ key: await readFile(tlsKey), cert: await readFile(tlsCert) }, async (req, res) => {
+  if (req.headers.host === viewerHost) {
+    const path = new URL(req.url, REPLAY).pathname;
+    if (path === "/") viewerLoads++;
+    const asset = ["/", "/oauth"].includes(path) ? "index.html" : path.slice(1);
+    const mime = { html: "text/html", js: "text/javascript", css: "text/css", woff2: "font/woff2" };
+    if (!/^(index\.html|app\.js|viewer\.css|upweb\.css|isolated-replay\/ui\.js|fonts\/[\w.-]+\.woff2)$/.test(asset))
+      return res.writeHead(404).end();
+    try {
+      const body = await readFile(resolve("dist/viewer", asset));
+      return res.writeHead(200, { "content-type": mime[asset.split(".").at(-1)], "cache-control": "no-store" }).end(body);
+    } catch {
+      return res.writeHead(404).end();
+    }
+  }
+  // Authentication is routed by Playwright for viewer tabs. Intercept any
+  // missed API calls here too so the fixture cannot make a live write.
+  if (req.headers.host !== "s3.amazonaws.com") return res.writeHead(404).end();
   if (req.method === "OPTIONS") {
     res.writeHead(204, {
       "Access-Control-Allow-Origin": "*",
@@ -87,7 +110,10 @@ const store = createTLSServer({ key: await readFile(tlsKey), cert: await readFil
       auth: req.headers.authorization,
       cookie: req.headers.cookie,
     });
-    if (path.endsWith("fixture-0")) releaseStorage = response;
+    if (path.endsWith("fixture-0"))
+      releaseStorage = mode === "fail-pdf-response"
+        ? () => res.writeHead(503, { "Access-Control-Allow-Origin": "*" }).end()
+        : response;
     else response();
   });
 });
@@ -104,11 +130,20 @@ const ctx = await chromium.launchPersistentContext(root, {
     `--load-extension=${extension}`,
     "--no-sandbox",
     "--ignore-certificate-errors",
-    `--host-resolver-rules=MAP s3.amazonaws.com 127.0.0.1:${store.address().port}`,
+    "--no-proxy-server",
+    `--host-resolver-rules=${["s3.amazonaws.com", viewerHost, "api.are.na", "www.are.na"].map((host) => `MAP ${host} 127.0.0.1:${store.address().port}`).join(", ")}`,
   ],
   acceptDownloads: true,
 });
 try {
+  await mockOAuth(ctx, `${REPLAY}oauth`, oauthToken);
+  await ctx.route("https://api.are.na/v3/me", async (route) => {
+    assert.equal((await route.request().allHeaders()).authorization, `Bearer ${oauthToken}`);
+    return route.fulfill({
+      headers: { "Access-Control-Allow-Origin": "*" },
+      json: { id: 12, username: "fixture-upload" },
+    });
+  });
   const worker =
     ctx.serviceWorkers()[0] ??
     (await ctx.waitForEvent("serviceworker", { timeout: 15000 }));
@@ -259,10 +294,10 @@ try {
     .waitFor({ timeout: 25000 });
   const uploadPanel = control.locator("#publish");
   assert.equal(await uploadPanel.evaluate((panel) => panel.open), true);
-  assert.equal(
-    await control.getByRole("button", { name: "Sign in to Are.na" }).isVisible(),
-    true,
-  );
+  const signIn = control.getByRole("button", { name: "Sign in to Are.na" });
+  const signedIn = control.getByText("Signed in to Are.na.", { exact: true });
+  await signIn.waitFor();
+  await control.getByText("Not signed in.", { exact: true }).waitFor();
   assert.equal(
     await control
       .getByRole("button", { name: "Review destination" })
@@ -273,6 +308,24 @@ try {
     path: resolve(files, "save-ui.png"),
     fullPage: true,
   });
+  const loginTab = ctx.waitForEvent("page");
+  await signIn.click();
+  const viewer = await loginTab;
+  const viewerAccount = viewer.getByRole("button", { name: "Are.na account: @fixture-upload" });
+  const continueOAuth = viewer.getByRole("button", { name: "Continue to Are.na" });
+  const remember = viewer.getByRole("checkbox", { name: /Remember sign-in/ });
+  const focusControl = async () => {
+    await control.bringToFront();
+    await control.evaluate(() => window.dispatchEvent(new Event("focus")));
+  };
+  await continueOAuth.waitFor();
+  assert.equal(await remember.isChecked(), false);
+  await continueOAuth.click();
+  await viewerAccount.waitFor();
+  await focusControl();
+  await signedIn.waitFor();
+  assert.equal(await signIn.isVisible(), false);
+
   const fixtureUser = { type: "User", id: 12, name: "Fixture user" };
   const publicChannel = {
     type: "Channel",
@@ -293,13 +346,9 @@ try {
   };
   // Playwright routing does not see cross-origin fetches from extension pages.
   await control.evaluate(
-    ({ fixtureUser, publicChannel, ownChannel }) => {
+    ({ fixtureUser, publicChannel, ownChannel, oauthToken }) => {
       const originalFetch = window.fetch.bind(window);
       window.testArenaCalls = [];
-      // The separate OAuth/reinstall browser test exercises the actual broker.
-      const send = chrome.runtime.sendMessage.bind(chrome.runtime);
-      chrome.runtime.sendMessage = (message, ...args) => message.upwebAuth
-        ? Promise.resolve({ token: "fixture-token" }) : send(message, ...args);
       window.fetch = (input, init) => {
         const url = new URL(String(input), location.href);
         if (url.origin !== "https://api.are.na")
@@ -307,7 +356,7 @@ try {
         const { pathname, searchParams } = url;
         window.testArenaCalls.push({
           method: init.method,
-          hasAuth: init.headers.Authorization === "Bearer fixture-token",
+          hasAuth: init.headers.Authorization === `Bearer ${oauthToken}`,
           pathname,
           query: searchParams.get("query"),
         });
@@ -323,7 +372,7 @@ try {
         return Promise.resolve(Response.json(data));
       };
     },
-    { fixtureUser, publicChannel, ownChannel },
+    { fixtureUser, publicChannel, ownChannel, oauthToken },
   );
   const picker = control.getByRole("combobox", { name: "Destination channel" });
   await picker.fill("arc");
@@ -372,6 +421,7 @@ try {
   assert.equal(await reopened.locator("#ownedChannels").isChecked(), true);
   assert.equal(await reopened.locator("#token").count(), 0);
   await reopened.close();
+  await focusControl();
   await ownedOnly.uncheck();
   await options.nth(1).waitFor();
   await picker.focus();
@@ -428,7 +478,7 @@ try {
     );
   assert.ok(await captureStorage());
   await control.evaluate(
-    ({ start, length }) => {
+    ({ start, length, oauthToken }) => {
       const originalFetch = window.fetch.bind(window);
       window.testUploadCalls = [];
       window.testUploadStage = "presign-error";
@@ -454,12 +504,16 @@ try {
           url.pathname.startsWith("/v3/channels/")
         )
           return originalFetch(input, init);
+        if (init.headers.Authorization !== `Bearer ${oauthToken}`)
+          throw new Error("Unexpected bearer on upload API call");
         if (init.body) body = JSON.parse(init.body);
         window.testUploadCalls.push({ method, path: url.pathname, body });
         switch (`${method} ${url.pathname}`) {
           case "POST /v3/uploads/presign":
-            if (stage === "presign-error")
+            if (stage === "presign-error") {
+              await new Promise((resolve) => { window.releasePresign = resolve; });
               return new Response(null, { status: 500 });
+            }
             return Response.json({ files });
           case "POST /v3/blocks":
             return Response.json({ id: 234 });
@@ -468,13 +522,7 @@ try {
               return new Response(null, { status: 500 });
             return Response.json({ id: 234 });
           case "GET /v3/blocks/234":
-            if (stage === "slow-processing") {
-              const now = performance.now();
-              window.testProcessingStarted ??= now;
-              if (now - window.testProcessingStarted < 20_000)
-                return Response.json({ id: 234, state: "processing" });
-            }
-            if (stage === "processing")
+            if (["slow-processing", "processing"].includes(stage))
               return Response.json({ id: 234, state: "processing" });
             return Response.json({
               id: 234,
@@ -496,7 +544,7 @@ try {
         }
       };
     },
-    { start, length: wacz.length },
+    { start, length: wacz.length, oauthToken },
   );
 
   const setStage = (stage) =>
@@ -505,19 +553,87 @@ try {
     }, stage);
   const getCalls = () => control.evaluate(() => window.testUploadCalls);
   const confirm = control.locator("#upload");
+  const clickUpload = async () => {
+    const before = (await getCalls()).length;
+    await control.locator("#upload:enabled").press("Enter");
+    // Repeated retries can show the same previous status while the gated
+    // session lookup is in flight. Wait for this attempt's first API call.
+    await control.waitForFunction((count) => window.testUploadCalls.length > count, before);
+  };
   const saveWacz = control.getByRole("button", { name: "Save WACZ locally" });
-  await confirm.click();
+  await clickUpload();
+  await control.getByText("Getting upload URLs…", { exact: true }).waitFor();
+  assert.equal(await control.locator("#uploadProgress").getAttribute("value"), null);
+  assert.equal(await signIn.isVisible(), false, "an authenticated upload must not show Sign in");
+  await control.screenshot({ path: resolve(files, "upload-preparing.png"), fullPage: true });
+  await control.waitForFunction(() => typeof window.releasePresign === "function");
+  await control.evaluate(() => window.releasePresign());
   await control.getByText(/presign returned HTTP 500/).waitFor();
   assert.ok(await captureStorage());
   assert.ok(await saveWacz.isVisible());
 
+  // Close the only viewer tab after opting in. Clear its site copy so the
+  // broker has to reopen it and restore the extension copy through the gate.
+  await viewer.bringToFront();
+  await viewerAccount.click();
+  await remember.check();
+  await continueOAuth.click();
+  await viewerAccount.waitFor();
+  for (let i = 0; i < 60; i++) {
+    const token = await worker.evaluate(async (key) => (await chrome.storage.local.get(key))[key]?.token, EXT_SESSION);
+    if (token === oauthToken) break;
+    if (i === 59) assert.fail("Opt-in sign-in did not mirror to the extension");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  await viewer.evaluate((key) => localStorage.removeItem(key), SITE_SESSION);
+  const beforeRefocus = viewerLoads;
+  await control.evaluate(() => {
+    const state = document.getElementById("arenaAuthState");
+    window.authStates = [];
+    new MutationObserver(() => window.authStates.push(state.textContent)).observe(state, { childList: true });
+  });
+  await viewer.close();
+  await focusControl();
+  await control.waitForFunction(() => window.authStates.includes("Signed in to Are.na."));
+  assert.ok(viewerLoads > beforeRefocus, "focus checks the saved sign-in with no viewer tab open");
+  assert.ok(!(await control.evaluate(() => window.authStates)).includes("Not signed in."));
+  assert.equal(await signIn.isVisible(), false);
+
   await setStage("link-error");
-  await confirm.click();
+  await clickUpload();
   await control.getByText(/Could not upload to Are.na storage/).waitFor();
   assert.deepEqual(redirected, [], "Upload data must not follow a redirect");
   assert.ok(await captureStorage());
   assert.equal(await control.locator("#uploadTransfer").isVisible(), false);
   assert.equal((await getCalls()).some(({ method, path }) => method === "POST" && path === "/v3/blocks"), false);
+
+  const awaitStored = async () => {
+    for (let i = 0; (!releaseStorage || storedAssets.length < 2) && i < 150; i++)
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.ok(releaseStorage, "Fixture should have received the PDF and held the response");
+    assert.equal(storedAssets.length, 2);
+  };
+  const noPrematureCreate = async () => {
+    assert.ok(await confirm.isDisabled());
+    assert.ok(await captureStorage());
+    assert.equal((await getCalls()).some(({ method, path }) => method === "POST" && path === "/v3/blocks"), false);
+  };
+  const waitingForStorage = /waiting for storage|waiting for an update/i;
+  // No artificial network throttling here. Even after the real server has the
+  // bytes, Chrome can omit intermediate progress until a response arrives.
+  storageMode = "fail-pdf-response";
+  await clickUpload();
+  await awaitStored();
+  await control.locator("#uploadDetail").filter({ hasText: waitingForStorage }).waitFor();
+  assert.notEqual(await control.locator("#uploadProgress").getAttribute("value"), "0");
+  await noPrematureCreate();
+  await control.screenshot({ path: resolve(files, "upload-waiting-for-storage.png"), fullPage: true });
+  releaseStorage();
+  await control.getByText(/storage rejected .*HTTP 503/).waitFor();
+  assert.equal(await control.locator("#uploadTransfer").isVisible(), false);
+  assert.ok(await captureStorage());
+  releaseStorage = undefined;
+  storedAssets.length = 0;
 
   // Exercise real XMLHttpRequest upload events, not simulated percentages.
   storageMode = "hold-pdf-response";
@@ -527,19 +643,16 @@ try {
     offline: false, latency: 0, downloadThroughput: -1,
     uploadThroughput: Math.max(4000, Math.floor(pdf.length / 5)),
   });
-  await confirm.click();
+  await clickUpload();
   await control.waitForFunction(() => {
     const value = document.getElementById("uploadProgress").value;
     return value > 0 && value < 100;
   });
+  assert.equal(await signIn.isVisible(), false, "the restored upload is visibly signed in");
   await control.screenshot({ path: resolve(files, "upload-progress.png"), fullPage: true });
-  for (let i = 0; (!releaseStorage || storedAssets.length < 2) && i < 150; i++)
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  assert.ok(releaseStorage, "Fixture should have received the PDF and held the response");
-  assert.equal(storedAssets.length, 2);
-  assert.ok(await confirm.isDisabled());
-  assert.ok(await captureStorage());
-  assert.equal((await getCalls()).some(({ method, path }) => method === "POST" && path === "/v3/blocks"), false);
+  await awaitStored();
+  await control.locator("#uploadDetail").filter({ hasText: waitingForStorage }).waitFor();
+  await noPrematureCreate();
   releaseStorage();
   await network.send("Network.emulateNetworkConditions", {
     offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1,
@@ -551,7 +664,7 @@ try {
   assert.ok(await saveWacz.isVisible());
 
   await setStage("processing");
-  await confirm.click();
+  await clickUpload();
   await control.getByText(/still processing.*local capture/i).waitFor();
   assert.ok(await captureStorage());
   assert.ok(await saveWacz.isVisible());
@@ -563,7 +676,7 @@ try {
   assert.ok(await captureStorage());
 
   await setStage("wrong-range");
-  await confirm.click();
+  await clickUpload();
   await control
     .getByText(/Could not verify the PDF and archive range/)
     .waitFor();
@@ -575,15 +688,15 @@ try {
   );
 
   await setStage("cleanup-error");
-  await confirm.click();
+  await clickUpload();
   await control.getByText(/Could not confirm local cleanup/).waitFor();
   assert.ok(await captureStorage());
   assert.ok(await saveWacz.isVisible());
 
   const beforeSlow = (await getCalls()).length;
   await setStage("slow-processing");
-  await confirm.click();
-  const processing = control.getByText(/still processing.*local capture/i);
+  await clickUpload();
+  const processing = control.locator("#state").filter({ hasText: /still processing.*local capture/i });
   await processing.waitFor();
   // Five GETs at 2-second intervals prove we kept polling beyond the previous
   // 6-second window, while Are.na still hasn't confirmed the attachment.
@@ -610,6 +723,7 @@ try {
     path: resolve(files, "upload-processing.png"),
     fullPage: true,
   });
+  await setStage("available");
   await control
     .getByText(/Saved block 234. Local WACZ copy removed/)
     .waitFor({ timeout: 25_000 });
