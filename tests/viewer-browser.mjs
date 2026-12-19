@@ -17,6 +17,31 @@ const s3Ranges = [];
 const cdnRanges = [];
 let capturedBlob;
 
+async function assertFullPage(page) {
+  const { header, frame, viewport, documentSize } = await page.evaluate(() => {
+    const rect = (element) => element.getBoundingClientRect().toJSON();
+    return {
+      header: rect(document.querySelector("header")),
+      frame: rect(
+        document
+          .querySelector("replay-web-page")
+          .shadowRoot.querySelector("iframe"),
+      ),
+      viewport: { width: innerWidth, height: innerHeight },
+      documentSize: {
+        width: document.documentElement.scrollWidth,
+        height: document.documentElement.scrollHeight,
+      },
+    };
+  });
+  assert.equal(frame.left, 0);
+  assert.equal(frame.width, viewport.width);
+  assert.equal(frame.top, header.bottom);
+  assert.equal(frame.bottom, viewport.height);
+  assert.deepEqual(documentSize, viewport);
+  assert.ok(header.height <= (viewport.width <= 640 ? 96 : 44));
+}
+
 const types = {
   html: "text/html",
   js: "text/javascript",
@@ -68,7 +93,9 @@ const browser = await chromium.launch({
 });
 try {
   const page = await browser.newPage({
-    viewport: { width: 1100, height: 800 },
+    viewport: { width: 1440, height: 900 },
+    acceptDownloads: true,
+    locale: "en-US",
   });
   await page.route("https://api.are.na/v3/blocks/*", async (route) => {
     const id = Number(route.request().url().split("/").at(-1));
@@ -93,7 +120,8 @@ try {
               },
         attachment: {
           url: blockURL,
-          file_size: pdf.length,
+          // Exercise Content-Range fallback when the block has no file size.
+          file_size: useS3 ? undefined : pdf.length,
           content_type: "application/pdf",
         },
       },
@@ -118,6 +146,10 @@ try {
   await page
     .getByRole("heading", { name: "Replay an Are.na archive" })
     .waitFor();
+  const downloadLink = page.getByRole("link", {
+    name: "Download archive (.wacz)",
+  });
+  assert.equal(await downloadLink.count(), 0);
   await page.screenshot({ path: `${fixture}/viewer-landing.png` });
   await page
     .getByLabel("Are.na block URL or ID")
@@ -132,6 +164,21 @@ try {
   await page.getByLabel("Are.na block URL or ID").fill("123");
   await page.getByRole("button", { name: "Open archive" }).click();
   await page.getByText("Fixture archive", { exact: true }).first().waitFor();
+  const sizes = page.locator("#archive-sizes");
+  assert.match(await sizes.innerText(), /^WACZ [\d.,]+ kB · PDF [\d.,]+ kB$/);
+  assert.equal(
+    await sizes.getAttribute("title"),
+    `WACZ ${wacz.length.toLocaleString(
+      "en-US",
+    )} bytes · PDF ${pdf.length.toLocaleString("en-US")} bytes`,
+  );
+  const downloadEvent = page.waitForEvent("download");
+  await downloadLink.click();
+  const download = await downloadEvent;
+  assert.equal(download.suggestedFilename(), "upweb-123.wacz");
+  const downloadedPath = `${fixture}/viewer-${mode}.wacz`;
+  await download.saveAs(downloadedPath);
+  assert.deepEqual(await readFile(downloadedPath), wacz);
   capturedBlob = await page
     .locator("replay-web-page")
     .evaluate(async (player) => {
@@ -171,9 +218,18 @@ try {
       }),
     ),
   );
+  await assertFullPage(page);
   await page.screenshot({ path: `${fixture}/viewer-replay.png` });
+  await page.setViewportSize({ width: 390, height: 640 });
+  await assertFullPage(page);
+  await page.screenshot({ path: `${fixture}/viewer-mobile.png` });
+  await page.getByLabel("Are.na block URL or ID").fill("404");
+  await page.getByRole("button", { name: "Open archive" }).click();
+  await page.getByText("This block was not found or is not public.").waitFor();
+  assert.equal(await downloadLink.count(), 0);
+  assert.equal(await page.locator("#download").getAttribute("href"), null);
   console.log(
-    `Static ReplayWeb.page: landing, two error states, URL/ID, exact WACZ, and actual replay passed (${s3Ranges.length} S3 request(s), ${cdnRanges.length} attachments.are.na request(s)).`,
+    `Static ReplayWeb.page: landing, two error states, URL/ID, byte-exact WACZ download, and full-page desktop/mobile replay passed (${s3Ranges.length} S3 request(s), ${cdnRanges.length} attachments.are.na request(s)).`,
   );
 } catch (err) {
   const page = browser.contexts()[0].pages()[0];

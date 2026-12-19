@@ -42,7 +42,7 @@ export function blockPayload({
 
 export function replayDescription(id) {
   if (!isID(id)) throw new Error("Are.na did not return a valid block ID.");
-  return `View the full web archive in your browser [here](${REPLAY}#${id})`;
+  return `View the full web archive in your browser ==[here](${REPLAY}#${id})==`;
 }
 
 function putUrl(u) {

@@ -37,6 +37,13 @@ function hasExactRange(response, first, last) {
   );
 }
 
+function totalFromRange(response) {
+  const total = Number(
+    response.headers.get("Content-Range")?.split("/").at(-1),
+  );
+  return Number.isSafeInteger(total) && total > 0 ? total : null;
+}
+
 async function readSlice(response, start, length, signal) {
   if (!response.body) throw new Error("The attachment has no data.");
   const reader = response.body.getReader();
@@ -107,13 +114,16 @@ export async function openArchive(
     );
   }
   const end = start + length;
+  const fileSize = Number(pdf.file_size);
+  let pdfSize =
+    Number.isSafeInteger(fileSize) && fileSize > 0 ? fileSize : null;
   if (
     !Number.isSafeInteger(start) ||
     !Number.isSafeInteger(length) ||
     start < 5 ||
     length < 4 ||
     end > MAX_CAP ||
-    (pdf.file_size != null && end > pdf.file_size)
+    (pdfSize !== null && end > pdfSize)
   ) {
     throw new Error("This block has an invalid WACZ byte range.");
   }
@@ -124,9 +134,10 @@ export async function openArchive(
   if (mirror) {
     try {
       const r = await request(mirror, 90_000, headers);
-      if (hasExactRange(r, start, end - 1))
+      if (hasExactRange(r, start, end - 1)) {
         archive = await readSlice(r, 0, length, signal);
-      else void r.body?.cancel().catch(() => {});
+        pdfSize = totalFromRange(r) ?? pdfSize;
+      } else void r.body?.cancel().catch(() => {});
     } catch {
       signal.throwIfAborted();
       // The same-origin S3 mount is optional. Use Are.na directly on failure.
@@ -134,9 +145,10 @@ export async function openArchive(
   }
   if (!archive) {
     const r = await request(cdn, 120_000, headers);
-    if (hasExactRange(r, start, end - 1))
+    if (hasExactRange(r, start, end - 1)) {
       archive = await readSlice(r, 0, length, signal);
-    else if (r.status === 200)
+      pdfSize = totalFromRange(r) ?? pdfSize;
+    } else if (r.status === 200)
       archive = await readSlice(r, start, length, signal);
     else {
       void r.body?.cancel().catch(() => {});
@@ -151,5 +163,6 @@ export async function openArchive(
         ? block.source.url
         : null,
     archive,
+    pdfSize,
   };
 }

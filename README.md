@@ -13,7 +13,7 @@ yarn build:ext
 ```
 
 1. In current Chrome, go to `chrome://extensions`, turn on Developer mode, and **Load unpacked** from `dist/ext`. Use your normal Chrome profile so its content blockers remain active.
-2. Open a site and click **upweb** in the toolbar, then **Open capture controls**. Once the page looks ready, take the square cover. This happens before readability changes. Preview the cover or retake it if needed.
+2. Open a site and click **upweb** in the toolbar, then **Open capture controls**. Once the page looks ready, take the square cover. This happens before readability changes and temporarily hides scrollbars. Preview the cover or retake it if needed.
 3. Inspect the original tab with the automatic readability tweaks on or off. Edit in DevTools if you want. Close DevTools without reloading, then explicitly confirm the PDF export. Chrome cannot attach the printing debugger while DevTools is open.
 4. The upstream ArchiveWeb.page recorder then reloads the page and records the original site, without the print tweaks. Click and scroll through the pages you want to capture. Stop recording and pack the PDF when done. Pages behind logins or hidden by blockers may not replay completely; don't upload recordings with private session data to public channels.
 5. **Save PDF locally** and **Save WACZ locally** don't touch Are.na. To upload, open the Are.na section, enter a WRITE token and channel, review the destination, then confirm. Set the size cap and default readability toggle in Capture settings. Channel and silent mode are remembered after destination review; the token is only persisted if you choose to remember it. Turn that off and review again to remove a saved token. Capture files aren't sent anywhere until you confirm the upload.
@@ -30,7 +30,7 @@ The [v3 block schema](https://api.are.na/v3/openapi.json) supports title, origin
 | `wacz_start` | Zero-based byte offset in the original PDF attachment |
 | `wacz_length` | Number of WACZ bytes |
 
-An HTTP range is `bytes=start-(start+length-1)`. The PDF contains a named `archive.wacz` embedded-file stream with no `/Filter`. The extension checks every byte at the reported offset against the original before upload. It then sets the block description to `View the full web archive in your browser [here](https://rwp-na.stag.lol/#<block ID>)`. Changing/re-exporting the PDF invalidates the recorded offsets. Use the original attachment URL, not a rendered PDF preview.
+An HTTP range is `bytes=start-(start+length-1)`. The PDF contains a named `archive.wacz` embedded-file stream with no `/Filter`. The extension checks every byte at the reported offset against the original before upload. It then sets the block description to `View the full web archive in your browser ==[here](https://rwp-na.stag.lol/#<block ID>)==`. Changing/re-exporting the PDF invalidates the recorded offsets. Use the original attachment URL, not a rendered PDF preview.
 
 ## Host rwp-na
 
@@ -40,7 +40,7 @@ bun viewer/build.mjs
 
 Serve `dist/viewer/` as static files over HTTPS at `rwp-na.stag.lol` (localhost also works for testing). Bun is only needed to build. Preserve the `replay/` directory and serve `.js` files with a JavaScript MIME type so ReplayWeb.page can register its service worker. Keep the viewer on a dedicated origin with no unrelated apps, tokens, or authenticated cookies. No application server, token, CORS proxy, or SPA rewrite is required. Replay only works with public Are.na blocks, and links in captured pages may open external sites.
 
-The browser fetches the Are.na block, asks for the exact WACZ byte range from `attachment.url`, and opens those bytes locally in ReplayWeb.page. If `attachments.are.na` returns `200` instead of `206`, the browser reads through the WACZ's end, cancels the remaining stream, and keeps only the archive. The PDF prefix must still be transferred in this case. Replay does not require any more PDF requests.
+The browser fetches the Are.na block, asks for the exact WACZ byte range from `attachment.url`, and opens those bytes locally in ReplayWeb.page. If `attachments.are.na` returns `200` instead of `206`, the browser reads through the WACZ's end, cancels the remaining stream, and keeps only the archive. The PDF prefix must still be transferred in this case. Replay fills the viewport below the viewer toolbar, which shows the WACZ and original PDF sizes. After the archive loads, **Download archive (.wacz)** saves the same local bytes as a standalone file without another PDF request.
 
 ### Optional S3 range path
 
@@ -63,4 +63,4 @@ FIXTURE_CDN=failed-mirror node tests/viewer-browser.mjs
 qpdf --check "$UPWEB_OUTPUT/embedded.pdf"
 ```
 
-The browser test runs the real extension against a local test site and saves the cover, PDF, WACZ and byte-range manifest. The static viewer test uses that PDF as a fixture Are.na attachment. It checks byte equality and real ReplayWeb.page rendering with the exact S3 range, direct CDN `200`, and CDN fallback after S3 fails. The tests do not upload or write any real Are.na block.
+The browser test runs the real extension against a local test site and saves the cover, PDF, WACZ and byte-range manifest. The static viewer test uses that PDF as a fixture Are.na attachment. It checks byte-exact standalone downloads and full-page ReplayWeb.page rendering with the exact S3 range, direct CDN `200`, and CDN fallback after S3 fails. The tests do not upload or write any real Are.na block.
