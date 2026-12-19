@@ -88,7 +88,7 @@ jobs:
           test "$(git rev-parse FETCH_HEAD)" = "$CANDIDATE_SHA"
           test "$(git rev-parse "$CANDIDATE_SHA^1")" = "$BASE_SHA"
           test "$(git rev-parse "$CANDIDATE_SHA^2")" = "$UPSTREAM_SHA"
-          git diff --quiet "$BASE_SHA" "$CANDIDATE_SHA" -- .github/workflows .github/actions .github/scripts
+          git diff --quiet "$BASE_SHA" "$CANDIDATE_SHA" -- .github/workflows .github/actions .github/scripts .github/dependabot.yml
           gh auth setup-git --hostname github.com
           git push "$url" "$CANDIDATE_SHA:refs/heads/main"
           printf 'Merged upstream `%s` into main as `%s` after extension and viewer CI passed on that exact commit. The builds are in this run’s artifacts.\n' \

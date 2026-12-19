@@ -64,6 +64,8 @@ When a push to `main` changes `viewer/`, the viewer CSS in `static/upweb.css`, o
 
 Extension-only pushes, PRs, and manual CI runs do not deploy Pages. The daily ArchiveWeb.page sync runs the extension and viewer build and browser tests on the exact proposed merge commit before pushing it to `main`; it publishes those builds as artifacts in the sync run. Its push uses GitHub’s built-in token and does not trigger a separate run or Pages deploy.
 
+Dependabot checks the pinned `replaywebpage` npm package daily. Each update is a PR that updates the manifest and lockfile, runs the normal full CI, and waits for review. A merge to `main` deploys the updated viewer and replay host.
+
 ### OAuth callback and optional remembered sign-in
 
 The viewer uses [Are.na's Authorization Code flow with PKCE](https://www.are.na/developers/explore/authentication/post-token). Its public client ID is bundled; there is no client secret. The registered redirect is exactly `https://rwp-na.stag.lol/oauth`. Cloudflare Pages uses the supplied `_redirects` file to rewrite `/oauth` internally to `/` (HTTP 200). Do not target `/index.html` directly: Pages redirects that path to `/`, which changes the callback URL. On another host, set up that rewrite yourself without stripping the query or redirecting to `/`; a callback test in a signed-in browser is still needed after deployment. To host the OAuth-enabled viewer on another origin, register the matching callback and configure the client ID and `upweb-oauth-redirect` for that deployment. The extension is pinned to `rwp-na.stag.lol`.
