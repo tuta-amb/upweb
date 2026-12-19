@@ -9,7 +9,7 @@ async function readSession(tabId: number) {
     const [reply] = await chrome.scripting.executeScript({
       target: { tabId },
       world: "MAIN",
-      func: async (expectedOrigin: string) => {
+      func: (expectedOrigin: string) => {
         if (
           location.origin !== expectedOrigin ||
           location.pathname !== "/" ||
@@ -23,7 +23,7 @@ async function readSession(tabId: number) {
           }
         ).upwebReadAreNaSession;
         if (typeof getToken !== "function") return "";
-        return await Promise.race([
+        return Promise.race([
           getToken(),
           new Promise<string>((resolve) => setTimeout(() => resolve(""), 2000)),
         ]);
