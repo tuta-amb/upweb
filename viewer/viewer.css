@@ -141,7 +141,12 @@ header nav a { padding: 4px 7px; }
 header nav a:hover, header nav a[aria-current] { background: #393939; }
 header nav a[aria-current] { box-shadow: inset 0 -2px #78a9ff; }
 .token-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   margin-inline-start: auto;
+  max-inline-size: 11rem;
+  min-inline-size: 0;
   min-block-size: 28px;
   padding: 3px 7px;
   color: #f4f4f4;
@@ -149,6 +154,8 @@ header nav a[aria-current] { box-shadow: inset 0 -2px #78a9ff; }
   background: transparent;
   white-space: nowrap;
 }
+#token-label { color: inherit; font-size: inherit; overflow: hidden; text-overflow: ellipsis; }
+#token-avatar { flex: none; object-fit: cover; }
 .token-button:hover { background: #393939; }
 header a:focus-visible, .token-button:focus-visible { outline-color: #78a9ff; }
 #token-dialog {
@@ -164,7 +171,7 @@ header a:focus-visible, .token-button:focus-visible { outline-color: #78a9ff; }
 #channel-field { max-inline-size: 48rem; }
 .browse-controls {
   display: grid;
-  grid-template-columns: minmax(12rem, 1fr) auto auto auto;
+  grid-template-columns: minmax(10rem, 1fr) minmax(7rem, 10rem) auto auto auto;
   gap: 0 8px;
   align-items: end;
 }
@@ -180,7 +187,7 @@ header a:focus-visible, .token-button:focus-visible { outline-color: #78a9ff; }
   padding-inline: 6px;
 }
 .browse-controls select:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
-#browse-query { min-block-size: 36px; }
+#browse-query, #browse-user { min-block-size: 36px; }
 #browse-state { margin-block: 14px 8px; color: var(--muted); }
 #browse-state[data-error] { border-inline-start: 3px solid #da1e28; padding-inline-start: 8px; }
 .results {
@@ -220,6 +227,20 @@ header a:focus-visible, .token-button:focus-visible { outline-color: #78a9ff; }
 .result-label { display: grid; min-inline-size: 0; padding: 6px 8px; gap: 2px; }
 .result-label strong { line-height: 1.25; overflow-wrap: anywhere; }
 .result-label small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#owned-channels { max-inline-size: 48rem; margin: 0; padding: 0; list-style: none; }
+#owned-channels li + li { border-block-start: 1px solid var(--bg); }
+#owned-channels a {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 6px 8px;
+  background: var(--layer);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+#owned-channels a:hover { box-shadow: inset 3px 0 var(--link); }
+#owned-channels a small { white-space: nowrap; text-align: end; }
 #pages:not([hidden]) { display: flex; justify-content: center; align-items: center; gap: 12px; margin-block: 16px 0; }
 #pages a { padding: 4px 7px; border: 1px solid var(--line); text-decoration: none; }
 @media (max-width: 800px) {
@@ -230,7 +251,7 @@ header a:focus-visible, .token-button:focus-visible { outline-color: #78a9ff; }
   header { gap: 4px 8px; padding: 8px; }
   .loaded header { gap: 4px 8px; }
   .browse-controls { grid-template-columns: minmax(5rem, 1fr) minmax(7rem, 1.3fr) auto; }
-  .browse-query { grid-column: 1 / -1; }
+  .browse-query { grid-column: span 2; }
   .browse-controls input, #channel-ref { font-size: 16px; }
   .results { grid-template-columns: repeat(auto-fill, minmax(min(100%, 135px), 1fr)); gap: 8px; }
 }
@@ -248,8 +269,10 @@ header a:focus-visible, .token-button:focus-visible { outline-color: #78a9ff; }
 
 #replay-note { min-block-size: 22px; margin: 0; padding: 2px 8px; background: var(--layer); color: var(--muted); font-size: 12px; }
 
-@media (max-width: 355px) {
+@media (max-width: 640px) {
   header { flex-wrap: wrap; }
+}
+@media (max-width: 355px) {
   .token-button { font-size: 12px; }
 }
 #token-error { border-inline-start: 3px solid #da1e28; padding-inline-start: 8px; }

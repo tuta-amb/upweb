@@ -1,5 +1,6 @@
+import { isID } from "../src/upweb/arena.mjs";
 import {
-  SORTS, hasScope, hasSort, identifyChannel, resolveChannel, searchArchives,
+  SORTS, hasScope, hasSort, identifyChannel, identifyUserID, listOwnedChannels, resolveChannel, searchArchives,
 } from "./arena.mjs";
 
 const $ = (id) => document.getElementById(id);
@@ -19,7 +20,7 @@ const nextSeed = () => Math.floor(Math.random() * 999_999_998) + 1;
 
 export function browseState(hash) {
   const [view, raw] = hash.split(/\?(.*)/s, 2);
-  if (!["search", "channel"].includes(view)) return null;
+  if (!["search", "channel", "my-channels"].includes(view)) return null;
   const params = new URLSearchParams(raw);
   const sort = params.get("sort");
   const scope = params.get("scope");
@@ -27,6 +28,7 @@ export function browseState(hash) {
     view,
     ref: view === "channel" ? (params.get("ref") ?? "").slice(0, 300) : "",
     query: (params.get("q") ?? "").slice(0, 300),
+    user: (params.get("user") ?? "").slice(0, 300),
     sort: hasSort(sort) ? sort : defaultSort(view),
     scope: hasScope(scope) ? scope : "all",
     page: positiveInt(params.get("page")) ?? 1,
@@ -34,12 +36,13 @@ export function browseState(hash) {
   };
 }
 
-function href({ view, ref, query, sort, scope, page, seed }) {
+function href({ view, ref, user, query, sort, scope, page, seed }) {
   const params = new URLSearchParams();
   if (view === "channel" && ref) params.set("ref", ref);
+  if (user) params.set("user", user);
   if (query) params.set("q", query);
-  if (sort !== defaultSort(view)) params.set("sort", sort);
-  if (scope !== "all") params.set("scope", scope);
+  if (sort && sort !== defaultSort(view)) params.set("sort", sort);
+  if (scope && scope !== "all") params.set("scope", scope);
   if (page > 1) params.set("page", page);
   if (sort === "random" && seed) params.set("seed", seed);
   return `#${view}${params.size ? `?${params}` : ""}`;
@@ -61,9 +64,16 @@ form.addEventListener("submit", (event) => {
     $("channel-ref").focus();
     return;
   }
+  const rawUser = $("browse-user").value.trim();
+  const user = identifyUserID(rawUser);
+  if (rawUser && !user) {
+    status("Enter a numeric Are.na user ID.", true);
+    $("browse-user").focus();
+    return;
+  }
   const sort = $("browse-sort").value;
   const target = href({
-    ...current, ref, sort, query: $("browse-query").value.trim(),
+    ...current, ref, user, sort, query: $("browse-query").value.trim(),
     scope: $("browse-scope").value, page: 1,
     seed: sort === "random" ? nextSeed() : null,
   });
@@ -136,44 +146,94 @@ function pagination(state, meta) {
   }
 }
 
+function channelRow(channel) {
+  const item = document.createElement("li");
+  const link = document.createElement("a");
+  link.href = href({ view: "channel", ref: channel.slug ?? channel.id });
+  const title = document.createElement("strong");
+  title.textContent = channel.title;
+  const details = document.createElement("small");
+  const visibility = { public: "Public", closed: "Closed", private: "Private" };
+  details.textContent = [channel.id, Object.hasOwn(visibility, channel.visibility) && visibility[channel.visibility]]
+    .filter(Boolean).join(" · ");
+  link.append(title, details);
+  item.append(link);
+  return item;
+}
+
+export function clearBrowseResults() {
+  $("results").replaceChildren();
+  $("owned-channels").replaceChildren();
+}
+
+async function browseMyChannels(state, options) {
+  if (!options.token) return status("Sign in to Are.na to see your channels.");
+  status("Loading your channels…");
+  const profile = await options.profile;
+  options.signal.throwIfAborted();
+  if (!profile) return status("Could not verify your Are.na account. Open the account menu to retry.", true);
+  const { channels, meta } = await listOwnedChannels({ userID: profile.id, page: state.page }, options);
+  options.signal.throwIfAborted();
+  $("owned-channels").replaceChildren(...channels.map(channelRow));
+  status(channels.length
+    ? `${numbers.format(channels.length)} ${channels.length === 1 ? "channel" : "channels"} on this page.`
+    : "No channels owned by this account on this page.");
+  pagination({ view: state.view, page: state.page }, meta);
+}
+
 export async function browse(state, options) {
   const channelView = state.view === "channel";
+  const ownedView = state.view === "my-channels";
   current = state;
-  $("browse-title").textContent = channelView ? "View an Are.na channel" : "Search archives";
+  $("browse-title").textContent = ownedView ? "My channels" : channelView ? "View an Are.na channel" : "Search archives";
+  $("browse-note").hidden = ownedView;
+  form.hidden = ownedView;
+  $("results").hidden = ownedView;
+  $("owned-channels").hidden = !ownedView;
   $("channel-field").hidden = !channelView;
   $("channel-ref").value = state.ref;
   $("browse-query").value = state.query;
+  $("browse-user").value = state.user;
   $("browse-sort").value = state.sort;
   $("browse-scope").value = state.scope;
-  $("results").replaceChildren();
   $("pages").hidden = true;
-  if (channelView && !state.ref)
-    return status("Enter a channel to browse its archives.");
-  if (!options.token)
-    return status("Sign in to Are.na to search. Are.na requires Premium for this feature.");
-  if (state.sort === "random" && !state.seed) state.seed = nextSeed();
-  status(channelView ? "Opening channel…" : "Searching Are.na…");
   try {
-    let scopeChannel;
-    if (channelView) {
-      scopeChannel = await resolveChannel(identifyChannel(state.ref), options);
-      options.signal.throwIfAborted();
-      $("browse-title").textContent = scopeChannel.title;
-      status("Searching channel…");
-    }
-    const { blocks, meta } = await searchArchives({ ...state, channelID: scopeChannel?.id }, options);
-    options.signal.throwIfAborted();
-    $("results").replaceChildren(...blocks.map(card));
-    const count = Number(meta?.total_count);
-    const label = blocks.length && Number.isSafeInteger(count) && count >= blocks.length
-      ? `${numbers.format(blocks.length)} shown · ${numbers.format(count)} ${count === 1 ? "match" : "matches"}`
-      : blocks.length ? `${numbers.format(blocks.length)} on this page` : "No upweb archives found on this page";
-    status(`${label}.`);
-    pagination(state, meta);
+    if (ownedView) return await browseMyChannels(state, options);
+    return await browseArchives(state, options, channelView);
   } catch (error) {
     if (!options.signal.aborted) status(
       error instanceof TypeError ? "Could not connect to Are.na. Try again shortly." : error.message,
       true,
     );
   }
+}
+
+async function browseArchives(state, options, channelView) {
+  if (channelView && !state.ref)
+    return status("Enter a channel to browse its archives.");
+  if (!options.token)
+    return status("Sign in to Are.na to search. Are.na requires Premium for this feature.");
+  if (state.sort === "random" && !state.seed) state.seed = nextSeed();
+  const userID = state.user ? identifyUserID(state.user) : undefined;
+  if (userID === null) return status("Enter a numeric Are.na user ID.", true);
+  status(channelView ? "Opening channel…" : "Searching Are.na…");
+  let channelID;
+  if (channelView) {
+    const ref = identifyChannel(state.ref);
+    // A numeric ID already is the search filter; it doesn't need a slug lookup.
+    const channel = isID(ref) ? { id: ref, title: `Channel ${ref}` } : await resolveChannel(ref, options);
+    options.signal.throwIfAborted();
+    channelID = channel.id;
+    $("browse-title").textContent = channel.title;
+    status("Searching channel…");
+  }
+  const { blocks, meta } = await searchArchives({ ...state, channelID, userID }, options);
+  options.signal.throwIfAborted();
+  $("results").replaceChildren(...blocks.map(card));
+  const count = Number(meta?.total_count);
+  const label = blocks.length && Number.isSafeInteger(count) && count >= blocks.length
+    ? `${numbers.format(blocks.length)} shown · ${numbers.format(count)} ${count === 1 ? "match" : "matches"}`
+    : blocks.length ? `${numbers.format(blocks.length)} on this page` : "No upweb archives found on this page";
+  status(`${label}.`);
+  pagination(state, meta);
 }

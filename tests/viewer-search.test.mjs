@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { identifyChannel, resolveChannel, searchArchives } from "../viewer/arena.mjs";
+import { currentProfile, identifyChannel, identifyUserID, listOwnedChannels, resolveChannel, searchArchives } from "../viewer/arena.mjs";
 import { openArchive } from "../viewer/archive.mjs";
 
 const capture = {
@@ -68,4 +68,58 @@ test("private replay authorizes the API only and uses its CDN URL without creden
   hits.length = 0;
   await assert.rejects(openArchive("123", { ...options, token: undefined }), /not public/);
   assert.deepEqual(hits, [["https://api.are.na/v3/blocks/123", undefined]]);
+});
+
+
+test("user IDs are validated and compose with the channel filter", async () => {
+  for (const value of ["0", "-1", "1e2", "1.2", "one", "9999999999999999", "1&scope=all"])
+    assert.equal(identifyUserID(value), null);
+  assert.equal(identifyUserID(" 123 "), "123");
+  const options = {
+    fetcher: async (url) => {
+      assert.equal(url.pathname, "/v3/search");
+      assert.equal(url.searchParams.get("user_id"), "123");
+      assert.equal(url.searchParams.get("channel_id"), "901");
+      return Response.json({ data: [] });
+    },
+  };
+  await searchArchives({ query: "", userID: "123", channelID: "901" }, options);
+  await assert.rejects(searchArchives({ query: "", userID: "1&scope=all" }, options), /Invalid Are.na user ID/);
+});
+
+test("the signed-in profile is verified by /me; avatars come only from recognized HTTPS hosts", async () => {
+  const token = "fixture-only";
+  let avatar = "https://static.avatars.are.na/31/avatar.jpeg";
+  const opts = {
+    token,
+    fetcher: async (url, request) => {
+      assert.equal(url.href, "https://api.are.na/v3/me");
+      assert.equal(request.headers.Authorization, `Bearer ${token}`);
+      return Response.json({ id: 31, username: "viewer", avatar, email: "not-read@example.test" });
+    },
+  };
+  assert.deepEqual(await currentProfile(opts), { id: "31", username: "viewer", avatar });
+  for (const value of ["https://example.test/avatar.jpg", "http://static.avatars.are.na/1.jpg", "https://name@static.avatars.are.na/1.jpg"]) {
+    avatar = value;
+    assert.equal((await currentProfile(opts)).avatar, null);
+  }
+  await assert.rejects(currentProfile({ ...opts, token: "" }), /Sign in/);
+});
+
+test("own channels include private ones, exclude groups and collaborators, and preserve pagination", async () => {
+  const ours = { id: 5, type: "Channel", title: "Private notes", slug: "notes", visibility: "private", owner: { type: "User", id: 31 } };
+  const { channels, meta } = await listOwnedChannels({ userID: "31", page: 2 }, {
+    token: "fixture-only",
+    fetcher: async (url, opts) => {
+      assert.equal(url.pathname, "/v3/users/31/contents");
+      assert.equal(opts.headers.Authorization, "Bearer fixture-only");
+      assert.deepEqual(Object.fromEntries(url.searchParams), { type: "Channel", page: "2", sort: "updated_at_desc", per: "24" });
+      return Response.json({
+        data: [ours, { ...ours, id: 6, owner: { type: "Group", id: 31 } }, { ...ours, id: 7, owner: { type: "User", id: 32 } }],
+        meta: { next_page: 3, prev_page: 1 },
+      });
+    },
+  });
+  assert.deepEqual(channels, [{ id: "5", title: "Private notes", slug: "notes", visibility: "private" }]);
+  assert.deepEqual(meta, { next_page: 3, prev_page: 1 });
 });

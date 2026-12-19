@@ -1,7 +1,8 @@
 import { beginOAuth, consumeCallback, exchangeCode, SAVED_KEY, validToken } from "./auth.mjs";
 import { credentialID } from "../src/upweb/credential.mjs";
 import { openArchive } from "./archive.mjs";
-import { browse, browseState } from "./browse.mjs";
+import { currentProfile } from "./arena.mjs";
+import { browse, browseState, clearBrowseResults } from "./browse.mjs";
 import { bridgeURL, mountCrossOrigin, mountReplay } from "./replay.mjs";
 
 const $ = (id) => document.getElementById(id);
@@ -17,7 +18,8 @@ const topLevel = window.top === window;
 const canSignIn = topLevel && isSecureContext && redirect && new URL(redirect).origin === location.origin;
 const tokenDialog = $("token-dialog");
 const remember = $("remember-token");
-let active, objectURL, token = "", canRemember = false, remembered = false;
+let active, objectURL, accountCheck, token = "", canRemember = false, remembered = false;
+let rememberIssue = "", rememberWriteFailed = false;
 // Broadcast session invalidation only, never OAuth credentials.
 const accounts = topLevel && typeof BroadcastChannel === "function" ? new BroadcastChannel("upweb.oauth.account") : null;
 const callback = canSignIn ? consumeCallback(redirect) : undefined;
@@ -28,13 +30,67 @@ function tokenError(message = "") {
 }
 
 function tokenControls() {
-  $("token-button").textContent = token ? "Are.na account" : "Sign in to Are.na";
+  const profile = accountCheck?.profile;
+  const button = $("token-button");
+  const label = profile ? `@${profile.username}` : token ? "Are.na account" : "Sign in to Are.na";
+  $("token-label").textContent = label;
+  if (profile) button.setAttribute("aria-label", `Are.na account: ${label}`);
+  else button.removeAttribute("aria-label");
+  const avatar = $("token-avatar");
+  if (profile?.avatar) {
+    avatar.hidden = false;
+    if (avatar.src !== profile.avatar) avatar.src = profile.avatar;
+  } else {
+    avatar.hidden = true;
+    avatar.removeAttribute("src");
+  }
+  $("my-channels-link").hidden = !token;
+  const accountStatus = $("token-profile");
+  accountStatus.hidden = !token;
+  accountStatus.textContent = !token ? "" : profile
+    ? `Signed in as @${profile.username} · User ID ${profile.id}`
+    : accountCheck?.failed ? "Could not verify your Are.na profile." : "Checking your Are.na profile…";
+  $("token-retry").hidden = !token || !accountCheck?.failed;
   $("token-button").disabled = !canSignIn;
   $("token-clear").hidden = !token && !remembered;
   $("remember-option").hidden = !canRemember;
+  const storageStatus = $("remember-status");
+  storageStatus.textContent = rememberIssue || (rememberWriteFailed
+    ? "This browser could not save the sign-in. It will end when you reload or close the tab."
+    : token ? remembered ? "Remembered on this browser." : "Tab only. To stay signed in, check Remember sign-in and sign in again." : "");
+  storageStatus.hidden = !storageStatus.textContent;
   $("token-help").textContent = "Are.na will ask for permission to open private archives and upload from the upweb extension. " + (canRemember
     ? "Without asking this browser to remember you, sign-in ends when you reload or close this tab."
     : "Sign-in ends when you reload or close this tab.");
+}
+
+$("token-avatar").addEventListener("error", (event) => { event.currentTarget.hidden = true; });
+
+function checkProfile() {
+  if (accountCheck?.token === token) return accountCheck.promise;
+  accountCheck?.controller.abort();
+  accountCheck = undefined;
+  if (!token) {
+    tokenControls();
+    return Promise.resolve(null);
+  }
+  const check = { token, controller: new AbortController() };
+  accountCheck = check;
+  check.promise = currentProfile({ token, signal: check.controller.signal, onUnauthorized: rejectToken })
+    .then((profile) => {
+      if (accountCheck !== check) return null;
+      check.profile = profile;
+      tokenControls();
+      return profile;
+    }, () => {
+      if (accountCheck === check) {
+        check.failed = true;
+        tokenControls();
+      }
+      return null;
+    });
+  tokenControls();
+  return check.promise;
 }
 
 function persisted() {
@@ -46,25 +102,40 @@ function persisted() {
 
 async function initRemember() {
   if (!canSignIn) return;
-  try { localStorage.removeItem("upweb.viewer.arenaToken.v1"); } catch { /* storage unavailable */ }
-  if (!rememberRequested || !host || !navigator.serviceWorker) return;
+  try { localStorage.removeItem("upweb.viewer.arenaToken.v1"); } catch { /* legacy storage unavailable */ }
+  if (!rememberRequested || !host) {
+    rememberIssue = "Remembering sign-in requires the separate replay site.";
+    return;
+  }
+  if (!navigator.serviceWorker) {
+    rememberIssue = "This browser does not allow the service worker check needed to remember sign-in.";
+    return;
+  }
   try {
     const scopes = await navigator.serviceWorker.getRegistrations();
     const oldReplay = new URL("./replay/", location.href).href;
-    if (scopes.some(({ scope }) => scope === oldReplay) || navigator.serviceWorker.controller) return;
+    if (scopes.some(({ scope }) => scope === oldReplay) || navigator.serviceWorker.controller) {
+      rememberIssue = "An old service worker is blocking remembered sign-in. Close other viewer tabs, unregister the viewer site's old worker in browser settings, then reload.";
+      return;
+    }
+    const stored = localStorage.getItem(SAVED_KEY);
     canRemember = true;
-    token = persisted();
+    token = validToken(stored) ? stored : "";
     remembered = Boolean(token);
-  } catch { /* Tab-only access still works. */ }
+  } catch {
+    rememberIssue = "This browser blocked access to the storage needed to remember sign-in.";
+  }
 }
 
 function applyToken(value, save = false) {
+  rememberWriteFailed = false;
   if (canRemember) {
     try {
       if (save) localStorage.setItem(SAVED_KEY, value);
       else localStorage.removeItem(SAVED_KEY);
     } catch {
       if (!value) throw new Error("Could not delete the remembered sign-in. Clear this site's browser data to sign out.");
+      rememberWriteFailed = save;
       save = false;
     }
   }
@@ -79,9 +150,8 @@ function rejectToken(rejected) {
   try { applyToken(""); } catch (error) { message = error.message; }
   token = "";
   remembered = false;
-  tokenControls();
-  showSignIn(message);
   void load();
+  showSignIn(message);
 }
 
 function reconcileAccount() {
@@ -89,7 +159,6 @@ function reconcileAccount() {
   if (next === token) return;
   token = next;
   remembered = Boolean(token);
-  tokenControls();
   void load();
 }
 accounts?.addEventListener("message", ({ data }) => {
@@ -117,12 +186,16 @@ $("token-form").addEventListener("submit", async (event) => {
     event.submitter.disabled = false;
   }
 });
+$("token-retry").addEventListener("click", () => {
+  accountCheck?.controller.abort();
+  accountCheck = undefined;
+  void load();
+});
 $("token-cancel").addEventListener("click", () => tokenDialog.close());
 $("token-clear").addEventListener("click", () => {
   try {
     applyToken("");
     tokenDialog.close();
-    tokenControls();
     void load();
   } catch (error) { tokenError(error.message); }
 });
@@ -188,6 +261,8 @@ function setReplayMode(title) {
 
 async function load() {
   active?.abort();
+  const profile = checkProfile();
+  clearBrowseResults();
   const download = $("download");
   download.hidden = true;
   download.removeAttribute("href");
@@ -202,7 +277,7 @@ async function load() {
   $("browse").hidden = !state;
   $("landing-open").hidden = Boolean(state);
   $("intro").hidden = Boolean(state);
-  for (const view of ["search", "channel"]) {
+  for (const view of ["search", "channel", "my-channels"]) {
     const link = $(`${view}-link`);
     if (state?.view === view) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
@@ -210,7 +285,7 @@ async function load() {
   const request = new AbortController();
   active = request;
   status("");
-  if (state) return browse(state, { token, signal: request.signal, onUnauthorized: rejectToken });
+  if (state) return browse(state, { token, profile, signal: request.signal, onUnauthorized: rejectToken });
   if (!hash) return;
   if (!isID(hash))
     return status("Enter an Are.na block URL or numeric ID.", true);
@@ -266,7 +341,6 @@ const authReady = (async () => {
     history.replaceState(null, "", location.pathname);
     if (!token) showSignIn();
   }
-  tokenControls();
 })();
 // The extension executes its own getter call on the exact viewer root only.
 // No external messaging listener, DOM value, or request is used to pass the token.

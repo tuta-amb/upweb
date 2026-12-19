@@ -20,6 +20,8 @@ const cdnRanges = [];
 const token = "fixture-oauth-value";
 const searches = [];
 const channelRequests = [];
+const channelPages = [];
+const avatarURL = "https://static.avatars.are.na/31/fixture.svg";
 const blockRequests = [];
 const fakeBlocks = [
   [124, "Public typography notes", "Studio Archive", "public", "#174155"],
@@ -94,6 +96,9 @@ const server = createServer(async (req, res) => {
       .end(pdf.subarray(+first, +last + 1));
   }
   try {
+    if (path === "/viewer/replay/sw.js") {
+      return res.writeHead(200, { "Content-Type": "text/javascript" }).end("self.addEventListener('fetch', () => {});");
+    }
     if (!/^\/viewer\/(?:[\w.-]+\/)*[\w.-]*$/.test(path))
       return res.writeHead(404).end();
     const asset = path.endsWith("/oauth") ? "index.html" : path.slice("/viewer/".length) || "index.html";
@@ -138,7 +143,7 @@ try {
   const oauth = await mockOAuth(page, `${origin}oauth`, token);
   const signIn = page.getByRole("button", { name: "Sign in to Are.na" });
   const continueToAreNa = page.getByRole("button", { name: "Continue to Are.na" });
-  const account = page.getByRole("button", { name: "Are.na account" });
+  const account = page.getByRole("button", { name: /^Are.na account: @fixture-viewer$/ });
   const signOut = page.getByRole("button", { name: "Sign out" });
   await page.route("https://api.are.na/v3/blocks/*", async (route) => {
     const id = Number(route.request().url().split("/").at(-1));
@@ -183,6 +188,32 @@ try {
       headers: { "Access-Control-Allow-Origin": "*" },
     });
   });
+  await page.route("https://api.are.na/v3/me", async (route) => {
+    const auth = (await route.request().allHeaders()).authorization;
+    if (auth !== `Bearer ${token}`) return route.fulfill({ status: 401 });
+    return route.fulfill({ json: { id: 31, username: "fixture-viewer", avatar: avatarURL, email: "not-for-ui@example.test" } });
+  });
+  await page.route(avatarURL, async (route) => {
+    assert.equal((await route.request().allHeaders()).authorization, undefined);
+    assert.equal((await route.request().allHeaders()).referer, undefined);
+    await route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="#78a9ff"/><circle cx="10" cy="10" r="6" fill="#0f62fe"/></svg>' });
+  });
+  await page.route("https://api.are.na/v3/users/31/contents?**", async (route) => {
+    const q = new URL(route.request().url()).searchParams;
+    assert.equal((await route.request().allHeaders()).authorization, `Bearer ${token}`);
+    assert.equal(q.get("type"), "Channel");
+    assert.equal(q.get("sort"), "updated_at_desc");
+    const page = Number(q.get("page"));
+    channelPages.push(page);
+    const own = { id: 91, slug: "_-notes", title: "Private research", type: "Channel", visibility: "private", owner: { type: "User", id: 31 } };
+    return route.fulfill({ json: page === 1 ? {
+      data: [own, { ...own, id: 92, title: "Group archive", owner: { type: "Group", id: 31 } }],
+      meta: { next_page: 2 },
+    } : {
+      data: [{ ...own, id: 93, slug: "public-notes", title: "Public notes", visibility: "closed" }],
+      meta: { prev_page: 1 },
+    } });
+  });
   await page.route("https://api.are.na/v3/channels/**", async (route) => {
     const url = new URL(route.request().url());
     const auth = (await route.request().allHeaders()).authorization;
@@ -197,7 +228,8 @@ try {
     if (auth !== `Bearer ${token}`) return route.fulfill({ status: 401 });
     const page = Number(q.get("page"));
     const channel = q.get("channel_id");
-    const all = channel ? [fakeBlocks[1], fakeBlocks[3]] : fakeBlocks;
+    const byUser = q.get("user_id");
+    const all = byUser === "31" ? [fakeBlocks[1]] : channel ? [fakeBlocks[1], fakeBlocks[3]] : fakeBlocks;
     const text = q.get("query");
     const filtered = text === "*" ? all : all.filter((b) => b.title.toLowerCase().includes(text.toLowerCase()));
     const items = page === 1 ? filtered : fakeBlocks.slice(0, 1);
@@ -369,6 +401,31 @@ try {
     assert.deepEqual(channelRequests, [["/v3/channels/_-notes", `Bearer ${token}`]]);
     assert.equal(searches.at(-1)[0].channel_id, "91");
     assert.equal(searches.at(-1)[0].sort, "name_asc");
+    await page.getByLabel("Are.na channel URL, slug, or ID").fill("91");
+    await page.getByLabel("User ID (optional)").fill("31");
+    await page.locator("#browse-form").getByRole("button", { name: "Search" }).click();
+    await page.getByRole("heading", { name: "Channel 91", exact: true }).waitFor();
+    await page.getByRole("link", { name: /Private research notebook/ }).waitFor();
+    assert.equal(await page.getByRole("link", { name: /A field guide to indexes/ }).count(), 0);
+    assert.equal(searches.at(-1)[0].user_id, "31");
+    assert.equal(searches.at(-1)[0].channel_id, "91");
+    assert.equal(channelRequests.length, 1, "numeric channel ID skips the metadata request");
+    await account.waitFor();
+    await page.waitForFunction(() => document.querySelector("#token-avatar").naturalWidth === 20);
+    assert.equal(await page.getByText("not-for-ui@example.test").count(), 0);
+    await page.getByRole("link", { name: "My channels" }).click();
+    await page.getByRole("link", { name: /Private research 91 · Private/ }).waitFor();
+    assert.equal(await page.getByRole("link", { name: /Group archive/ }).count(), 0);
+    await page.screenshot({ path: `${fixture}/viewer-my-channels.png` });
+    await page.getByRole("link", { name: "Next" }).click();
+    await page.getByRole("link", { name: /Public notes 93 · Closed/ }).waitFor();
+    await page.getByRole("link", { name: "Previous" }).click();
+    await page.getByRole("link", { name: /Private research 91 · Private/ }).waitFor();
+    assert.deepEqual(channelPages, [1, 2, 1]);
+    await page.setViewportSize({ width: 390, height: 700 });
+    await page.screenshot({ path: `${fixture}/viewer-my-channels-mobile.png` });
+    await page.getByRole("link", { name: /Private research 91 · Private/ }).click();
+    await page.getByRole("heading", { name: "Private research", exact: true }).waitFor();
     await page.setViewportSize({ width: 390, height: 700 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
     await page.waitForFunction(() => [...document.querySelectorAll(".result-cover img")].every((img) => img.complete && img.naturalWidth > 0));
@@ -381,6 +438,8 @@ try {
     await page.goBack();
     await page.getByRole("heading", { name: "Private research", exact: true }).waitFor();
     await account.click();
+    await page.getByText("Signed in as @fixture-viewer · User ID 31").waitFor();
+    await page.getByText(/Sign-in ends when you reload or close this tab./i).waitFor();
     oauth.badToken = true;
     await continueToAreNa.click();
     await page.getByText(/Are.na rejected this sign-in/).waitFor();
@@ -423,12 +482,26 @@ try {
     assert.deepEqual(blockRequests.at(-1), [125, `Bearer ${token}`]);
     await account.click();
     assert.equal(await remember.isChecked(), true);
+    await page.getByText("Remembered on this browser.").waitFor();
     await signOut.click();
     await page.getByText(/This block was not found or is not public/).waitFor();
     await page.reload();
     await page.getByText(/This block was not found or is not public/).waitFor();
     assert.deepEqual(blockRequests.at(-1), [125, undefined]);
-    console.log("Opt-in token survives reload, opens a private archive across origins, then is removed by sign-out.");
+    await page.evaluate(async () => { await navigator.serviceWorker.register("/viewer/replay/sw.js"); });
+    await page.reload();
+    await signIn.click();
+    await page.getByText(/An old service worker is blocking remembered sign-in/).waitFor();
+    assert.equal(await remember.isVisible(), false);
+    await page.evaluate(async () => {
+      const registrations = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(registrations.map((registration) => registration.unregister()));
+    });
+    await page.reload();
+    await signIn.click();
+    await remember.waitFor();
+    assert.equal(await remember.isChecked(), false);
+    console.log("Opt-in token survives reload, opens a private archive across origins, then is removed by sign-out; legacy worker prevents remembering.");
   }
   console.log(
     `Static ReplayWeb.page: landing, two error states, URL/ID, byte-exact WACZ download, and full-page desktop/mobile replay passed (${s3Ranges.length} S3 request(s), ${cdnRanges.length} attachments.are.na request(s)).`,

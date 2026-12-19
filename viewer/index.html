@@ -20,8 +20,12 @@
       <nav aria-label="Viewer">
         <a id="search-link" href="#search">Search</a>
         <a id="channel-link" href="#channel">Channel</a>
+        <a id="my-channels-link" href="#my-channels" hidden>My channels</a>
       </nav>
-      <button class="token-button" id="token-button" type="button">Sign in to Are.na</button>
+      <button class="token-button" id="token-button" type="button">
+        <img id="token-avatar" width="20" height="20" alt="" referrerpolicy="no-referrer" hidden />
+        <span id="token-label">Sign in to Are.na</span>
+      </button>
       <span id="archive-title" hidden></span>
       <div id="quick-open"></div>
       <div id="archive-actions" hidden>
@@ -36,9 +40,12 @@
         <div id="remember-option" hidden>
           <label><input type="checkbox" id="remember-token" /> Remember sign-in on this browser</label>
         </div>
+        <p id="remember-status" class="muted" hidden></p>
+        <p id="token-profile" role="status" hidden></p>
         <p id="token-error" role="alert" hidden></p>
         <div class="row">
           <button type="submit" value="save">Continue to Are.na</button>
+          <button class="secondary" type="button" id="token-retry" hidden>Retry profile check</button>
           <button class="secondary" type="button" id="token-clear" hidden>Sign out</button>
           <button class="secondary" type="button" id="token-cancel">Cancel</button>
         </div>
@@ -70,7 +77,7 @@
       </div>
       <section id="browse" aria-labelledby="browse-title" hidden>
         <h1 id="browse-title">Search archives</h1>
-        <p class="muted browse-note">Only upweb PDFs with web archives.</p>
+        <p id="browse-note" class="muted browse-note">Only upweb PDFs with web archives.</p>
         <form id="browse-form">
           <div id="channel-field" hidden>
             <label for="channel-ref">Are.na channel URL, slug, or ID</label>
@@ -80,6 +87,10 @@
             <div class="browse-query">
               <label for="browse-query">Search terms</label>
               <input id="browse-query" type="search" placeholder="Leave blank for all archives" maxlength="300" />
+            </div>
+            <div class="browse-user">
+              <label for="browse-user">User ID (optional)</label>
+              <input id="browse-user" inputmode="numeric" autocomplete="off" maxlength="15" placeholder="e.g. 12345" />
             </div>
             <div>
               <label for="browse-scope">Scope</label>
@@ -98,7 +109,8 @@
         </form>
         <p role="status" aria-live="polite" id="browse-state"></p>
         <ul id="results" aria-label="Archives" class="results"></ul>
-        <nav id="pages" aria-label="Search result pages" hidden>
+        <ul id="owned-channels" aria-label="Owned channels" hidden></ul>
+        <nav id="pages" aria-label="Result pages" hidden>
           <a id="previous-page" hidden>Previous</a><span id="page-label"></span><a id="next-page" hidden>Next</a>
         </nav>
       </section>
