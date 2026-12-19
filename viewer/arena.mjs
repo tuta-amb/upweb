@@ -1,6 +1,21 @@
 import { API, isChannelRef, isID } from "../src/upweb/arena.mjs";
 
 const arenaHosts = new Set(["are.na", "www.are.na"]);
+const avatarHosts = new Set([
+  "static.avatars.are.na", "images.are.na", "d2w9rnfcy7mm78.cloudfront.net",
+]);
+
+export const identifyUserID = (input) => {
+  const value = input.trim();
+  return isID(value) ? value : null;
+};
+
+function avatarURL(value) {
+  if (typeof value !== "string") return null;
+  const url = URL.parse(value);
+  return url?.protocol === "https:" && avatarHosts.has(url.host) && !url.username && !url.password
+    ? url.href : null;
+}
 
 export function identifyChannel(input) {
   const value = input.trim();
@@ -49,7 +64,9 @@ export function apiError(response, resource) {
     case 401:
       return `Are.na rejected this sign-in. Sign in again to ${resource}.`;
     case 403:
-      return `This account cannot ${resource}. Search requires Are.na Premium.`;
+      return resource === "search archives"
+        ? "This account cannot search archives. Search requires Are.na Premium."
+        : `This account cannot ${resource}.`;
     case 429:
       return "Are.na is limiting requests. Try again in a minute.";
     default:
@@ -69,6 +86,35 @@ export async function resolveChannel(ref, options) {
   return { id: String(data.id), title: String(data.title || data.slug || ref) };
 }
 
+export async function currentProfile(options) {
+  if (!options.token) throw new Error("Sign in to Are.na first.");
+  const r = await arenaGET("/me", options);
+  if (!r.ok) throw new Error(apiError(r, "verify your profile"));
+  const data = await r.json();
+  const username = [data?.username, data?.slug].find((value) => typeof value === "string" && value.trim())?.trim();
+  if (!isID(data?.id) || !username) throw new Error("Are.na did not return a valid profile.");
+  return { id: String(data.id), username, avatar: avatarURL(data.avatar) };
+}
+
+export async function listOwnedChannels({ userID, page }, options) {
+  if (!options.token || !isID(userID)) throw new Error("Sign in to Are.na first.");
+  const params = new URLSearchParams({
+    type: "Channel", sort: "updated_at_desc", page: String(page), per: "24",
+  });
+  const r = await arenaGET(`/users/${userID}/contents?${params}`, options);
+  if (!r.ok) throw new Error(apiError(r, "list your channels"));
+  const { data, meta } = await r.json();
+  if (!Array.isArray(data)) throw new Error("Are.na did not return a channel list.");
+  const channels = data.filter((channel) =>
+    channel?.type === "Channel" && isID(channel.id) &&
+    channel.owner?.type === "User" && String(channel.owner.id) === String(userID),
+  ).map(({ id, title, slug, visibility }) => ({
+    id: String(id), title: typeof title === "string" && title.trim() ? title : String(slug || id),
+    slug: isChannelRef(slug) ? slug : null, visibility,
+  }));
+  return { channels, meta };
+}
+
 export const SORTS = Object.freeze({
   score_desc: "Relevance",
   created_at_desc: "Newest first",
@@ -85,7 +131,7 @@ export const hasSort = (value) => Object.hasOwn(SORTS, value);
 export const hasScope = (value) => scopes.has(value);
 
 export async function searchArchives(
-  { query, channelID, sort, scope, page, seed }, options,
+  { query, channelID, userID, sort, scope, page, seed }, options,
 ) {
   const params = new URLSearchParams({
     query: query.trim() || "*",
@@ -100,6 +146,10 @@ export async function searchArchives(
   if (channelID !== undefined) {
     if (!isID(channelID)) throw new Error("Invalid Are.na channel ID.");
     params.set("channel_id", channelID);
+  }
+  if (userID !== undefined) {
+    if (!isID(userID)) throw new Error("Invalid Are.na user ID.");
+    params.set("user_id", userID);
   }
   if (sort === "random" && Number.isSafeInteger(seed) && seed > 0)
     params.set("seed", seed);

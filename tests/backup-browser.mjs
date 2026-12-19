@@ -276,6 +276,10 @@ try {
   serveOAuthViewer = true;
   const oauthToken = "fixture-upload-oauth-token";
   await mockOAuth(ctx, `${REPLAY}oauth`, oauthToken);
+  await ctx.route("https://api.are.na/v3/me", async (route) => {
+    assert.equal((await route.request().allHeaders()).authorization, `Bearer ${oauthToken}`);
+    return route.fulfill({ json: { id: 31, username: "fixture-backup" } });
+  });
   const extensionAuth = (page, action) => page.evaluate(
     (upwebAuth) => chrome.runtime.sendMessage({ upwebAuth }), action,
   );
@@ -283,7 +287,7 @@ try {
   await check.reload();
   await check.getByRole("button", { name: "Sign in to Are.na" }).click();
   await check.getByRole("button", { name: "Continue to Are.na" }).click();
-  await check.getByRole("button", { name: "Are.na account" }).waitFor();
+  await check.getByRole("button", { name: "Are.na account: @fixture-backup" }).waitFor();
   assert.equal(await getToken(after), oauthToken, "viewer sign-in is picked up by the extension");
   assert.deepEqual(await check.evaluate(([saved, tx]) => [localStorage.getItem(saved), sessionStorage.getItem(tx)], [SAVED_KEY, TX_KEY]), [null, null]);
   await check.reload();
@@ -299,10 +303,10 @@ try {
   const fromExtension = await opened;
   await fromExtension.getByRole("checkbox", { name: /Remember sign-in/ }).check();
   await fromExtension.getByRole("button", { name: "Continue to Are.na" }).click();
-  await fromExtension.getByRole("button", { name: "Are.na account" }).waitFor();
+  await fromExtension.getByRole("button", { name: "Are.na account: @fixture-backup" }).waitFor();
   const otherViewer = await ctx.newPage();
   await otherViewer.goto(REPLAY);
-  await otherViewer.getByRole("button", { name: "Are.na account" }).waitFor();
+  await otherViewer.getByRole("button", { name: "Are.na account: @fixture-backup" }).waitFor();
   assert.equal(await getToken(after), oauthToken, "extension-started sign-in is shared with the viewer");
   await otherViewer.close();
   await fromExtension.close();
@@ -318,14 +322,14 @@ try {
   }
   const signOut = await ctx.newPage();
   await signOut.goto(REPLAY);
-  await signOut.getByRole("button", { name: "Are.na account" }).click();
+  await signOut.getByRole("button", { name: "Are.na account: @fixture-backup" }).click();
   await signOut.getByRole("button", { name: "Sign out" }).click();
   assert.equal(await getToken(reinstalled), undefined, "viewer sign-out clears extension access");
   assert.equal(await getToken(reinstalled, "read-saved"), undefined);
   await signOut.getByRole("button", { name: "Sign in to Are.na" }).click();
   await signOut.getByRole("checkbox", { name: /Remember sign-in/ }).check();
   await signOut.getByRole("button", { name: "Continue to Are.na" }).click();
-  await signOut.getByRole("button", { name: "Are.na account" }).waitFor();
+  await signOut.getByRole("button", { name: "Are.na account: @fixture-backup" }).waitFor();
   await reinstalled.locator("#results").evaluate((el) => { el.hidden = false; });
   await reinstalled.evaluate(() => {
     const original = window.fetch.bind(window);
