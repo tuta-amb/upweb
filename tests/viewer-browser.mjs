@@ -396,7 +396,8 @@ try {
     assert.equal(await page.locator("#results li").count(), 0);
     await page.getByRole("link", { name: "Search", exact: true }).click();
     await page.getByText(/Sign in to Are.na to search/).waitFor();
-    assert.equal(await channelLink.count(), 0);
+    await page.getByRole("heading", { name: "Search archives", exact: true }).waitFor();
+    await channelLink.waitFor({ state: "detached" });
     assert.equal(await page.locator("#channel-arena").getAttribute("href"), null);
     assert.deepEqual(searches, []);
     await signIn.click();
