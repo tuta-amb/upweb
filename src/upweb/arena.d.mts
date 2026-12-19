@@ -47,7 +47,7 @@ type Block = {
   type?: string;
   state?: string;
   visibility?: string;
-  attachment?: { url?: string };
+  attachment?: { url?: string; content_type?: string };
   metadata?: Record<string, unknown>;
   description?: { markdown?: string };
 };
