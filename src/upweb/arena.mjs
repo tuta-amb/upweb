@@ -171,7 +171,7 @@ export function arena(token, fetcher = fetch) {
       };
     },
     getChannel: (slug) => api(`/channels/${encodeURIComponent(slug)}`, "GET"),
-    getBlock: (id) => api(`/blocks/${id}`, "GET"),
+    getBlock: (id, signal) => api(`/blocks/${id}`, "GET", undefined, signal),
     async uploadAssets(pdf, cover, filename, cap) {
       checkSize(pdf.size, 0, cap);
       if (cover.size > COVER_CAP)

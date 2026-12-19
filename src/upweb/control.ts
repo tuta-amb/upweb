@@ -14,6 +14,8 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
 const input = (id: string) => $<HTMLInputElement>(id);
 const tab = Number(new URLSearchParams(location.search).get("tab"));
 const debuggee = { tabId: tab };
+const PROCESSING_WINDOW_MS = 30_000;
+const PROCESSING_POLL_MS = 2_000;
 const decoder = (data: string): Uint8Array =>
   (
     Uint8Array as Uint8ArrayConstructor & {
@@ -444,17 +446,27 @@ async function finishUpload(account: ReturnType<typeof arena>, id: number) {
 
   button.textContent = "Check Are.na upload";
   status(`Checking Are.na block ${id}…`);
-  let block = await account.getBlock(id);
-  for (const delay of [500, 1500, 4000]) {
-    if (block.state !== "processing") break;
-    status(
-      `Are.na is still processing block ${id}. Keeping the local capture…`,
-    );
-    await new Promise((resolve) => setTimeout(resolve, delay));
-    block = await account.getBlock(id);
+  const deadline = AbortSignal.timeout(PROCESSING_WINDOW_MS);
+  let block: Awaited<ReturnType<typeof account.getBlock>> | undefined;
+  try {
+    while (!deadline.aborted) {
+      const next = await account.getBlock(id, deadline);
+      const wasProcessing = block?.state === "processing";
+      block = next;
+      if (block.state !== "processing" || block.id !== id) break;
+      if (!wasProcessing)
+        status(
+          `Are.na is still processing block ${id}. Keeping the local capture…`,
+        );
+      await new Promise((resolve) => setTimeout(resolve, PROCESSING_POLL_MS));
+    }
+  } catch (error) {
+    if (!deadline.aborted) throw error;
   }
-  if (block.state === "processing") {
-    status(`Block ${id} is still processing. The local capture was kept.`);
+  if (!block || (block.id === id && block.state === "processing")) {
+    status(
+      `Are.na has not confirmed block ${id} yet. The local capture was kept. Use Check Are.na upload to check again.`,
+    );
   } else if (
     !packaged ||
     block.id !== id ||
