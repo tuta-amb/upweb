@@ -252,3 +252,5 @@ header a:focus-visible, .token-button:focus-visible { outline-color: #78a9ff; }
   header { flex-wrap: wrap; }
   .token-button { font-size: 12px; }
 }
+#token-error { border-inline-start: 3px solid #da1e28; padding-inline-start: 8px; }
+#remember-token { margin-inline: 0 5px; }

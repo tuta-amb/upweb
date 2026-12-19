@@ -5,7 +5,8 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="referrer" content="no-referrer" />
     <meta name="upweb-s3-proxy" content="" />
-    <meta name="upweb-replay-host" content="" />
+    <meta name="upweb-replay-host" content="https://sandbox-rwp-na.stag.lol/" />
+    <meta name="upweb-remember-token" content="disabled" />
     <title>rwp-na · Replay an Are.na archive</title>
     <link rel="stylesheet" href="./upweb.css" />
     <link rel="stylesheet" href="./viewer.css" />
@@ -34,6 +35,10 @@
         <label for="token-input">Token</label>
         <input id="token-input" type="password" autocomplete="off" spellcheck="false"
           aria-describedby="token-help" required />
+        <div id="remember-option" hidden>
+          <label><input type="checkbox" id="remember-token" /> Remember token on this browser</label>
+        </div>
+        <p id="token-error" role="alert" hidden></p>
         <div class="row">
           <button type="submit" value="save">Use token</button>
           <button class="secondary" type="button" id="token-clear" hidden>Forget token</button>

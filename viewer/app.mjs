@@ -8,32 +8,81 @@ const proxy = document
   .querySelector('meta[name="upweb-s3-proxy"]')
   ?.content.trim();
 const replayHost = document.querySelector('meta[name="upweb-replay-host"]')?.content.trim();
-let active, objectURL, token = "";
+const host = replayHost && bridgeURL(replayHost);
+const rememberRequested = document.querySelector('meta[name="upweb-remember-token"]')?.content === "enabled";
+const tokenKey = "upweb.viewer.arenaToken.v1";
+const validToken = (value) => typeof value === "string" && /^[!-~]{1,2048}$/.test(value);
+let active, objectURL, token = "", canRemember = false, remembered = false;
 const tokenDialog = $("token-dialog");
 const tokenInput = $("token-input");
+const remember = $("remember-token");
 
-function applyToken(value) {
-  token = value;
+function tokenError(message = "") {
+  $("token-error").textContent = message;
+  $("token-error").hidden = !message;
+}
+
+function tokenControls() {
   $("token-button").textContent = token ? "Update Are.na token" : "Set Are.na token";
-  $("token-clear").hidden = !token;
+  $("token-clear").hidden = !token && !remembered;
+  $("remember-option").hidden = !canRemember;
+  $("token-help").textContent = canRemember
+    ? "Use a read-only token. It stays in this tab unless you choose to save it on this browser. Only the Are.na API receives it."
+    : "Use a read-only token. It stays in this tab until you reload or close it, and is sent only to the Are.na API.";
+}
+
+async function initRemember() {
+  if (!rememberRequested || !host || !isSecureContext || window.top !== window || !navigator.serviceWorker) return;
+  try {
+    const scopes = await navigator.serviceWorker.getRegistrations();
+    const oldReplay = new URL("./replay/", location.href).href;
+    if (scopes.some(({ scope }) => scope === oldReplay) || navigator.serviceWorker.controller) return;
+    const saved = localStorage.getItem(tokenKey);
+    if (validToken(saved)) {
+      token = saved;
+      remembered = true;
+    }
+    canRemember = true;
+    if (tokenDialog.open) remember.checked = remembered;
+  } catch {
+    // Storage can be turned off by the browser. Tab-only access still works.
+  }
+}
+
+function applyToken(value, save = false) {
+  if (canRemember) {
+    try {
+      if (save) localStorage.setItem(tokenKey, value);
+      else localStorage.removeItem(tokenKey);
+    } catch {
+      tokenError("Could not update this browser's saved token. Check site storage permissions.");
+      return;
+    }
+  }
+  remembered = canRemember && save;
+  token = value;
+  tokenDialog.close();
+  tokenControls();
   void load();
 }
 
 $("token-button").addEventListener("click", () => {
+  if (window.top !== window) return;
   tokenInput.value = "";
+  remember.checked = remembered;
+  tokenError();
   tokenDialog.showModal();
   tokenInput.focus();
 });
 $("token-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const value = tokenInput.value.trim();
-  if (!/^[!-~]{1,2048}$/.test(value)) {
+  if (!validToken(value)) {
     tokenInput.setCustomValidity("Enter an Are.na token with no spaces.");
     tokenInput.reportValidity();
     return;
   }
-  tokenDialog.close();
-  applyToken(value);
+  applyToken(value, remember.checked);
 });
 tokenInput.addEventListener("input", () => tokenInput.setCustomValidity(""));
 tokenDialog.addEventListener("close", () => {
@@ -41,10 +90,7 @@ tokenDialog.addEventListener("close", () => {
   tokenInput.setCustomValidity("");
 });
 $("token-cancel").addEventListener("click", () => tokenDialog.close());
-$("token-clear").addEventListener("click", () => {
-  tokenDialog.close();
-  applyToken("");
-});
+$("token-clear").addEventListener("click", () => applyToken(""));
 const units = ["B", "kB", "MB", "GB"];
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 const exact = new Intl.NumberFormat();
@@ -148,7 +194,6 @@ async function load() {
     download.hidden = false;
     setReplayMode(title);
     status(title);
-    const host = replayHost && bridgeURL(replayHost);
     if (host) {
       await mountCrossOrigin($("replay"), host, { archive, source, signal: request.signal });
     } else {
@@ -171,4 +216,7 @@ $("open").addEventListener("submit", (event) => {
 });
 window.addEventListener("hashchange", load);
 window.addEventListener("upweb:refresh", load);
-void load();
+void initRemember().then(() => {
+  tokenControls();
+  return load();
+});
