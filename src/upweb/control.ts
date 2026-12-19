@@ -2,10 +2,10 @@ import {
   arena,
   blockPayload,
   checkSize,
-  DEFAULT_CAP,
   isChannelRef,
   isID,
 } from "./arena.mjs";
+import { BACKUP_DEFAULTS, BACKUP_STALE } from "./backup.mjs";
 import { embedArchive } from "./pdf.mjs";
 import { setupChannelPicker } from "./channel-picker";
 
@@ -550,6 +550,76 @@ bind("prefs", async () => {
   status("Capture settings saved.");
 });
 
+type BackupAction = "auto" | "enable" | "restore" | "forget";
+
+async function requestBackup(action: BackupAction) {
+  const result = await chrome.runtime.sendMessage({ upwebBackup: action });
+  if (!result) throw new Error("Settings backup did not respond.");
+  $("backupForget").hidden = !result.enabled && !result.clearPending;
+  $("backupEnable").textContent = result.enabled
+    ? "Update settings backup"
+    : "Enable settings backup";
+  $("backupState").textContent = result.clearPending
+    ? "Backup is off. Retry deleting the saved copy when rwp-na is available."
+    : result.enabled
+      ? "Settings backup is on."
+      : "";
+  if (
+    result.enabled &&
+    (await chrome.storage.local.get(BACKUP_STALE))[BACKUP_STALE]
+  )
+    $("backupState").textContent =
+      "Backup is out of date. Update it when rwp-na is available.";
+  if (result.error) throw new Error(result.error);
+  if (action === "forget") {
+    $("backupForget").hidden = true;
+    $("backupState").textContent = "Settings backup deleted.";
+  }
+  if (action === "restore" && !result.restored)
+    $("backupState").textContent = "No saved settings found on rwp-na.";
+  if (result.restored) $("backupState").textContent = "Settings restored.";
+  return !!result.restored;
+}
+
+chrome.storage.onChanged.addListener(
+  (changes: { [key: string]: { newValue?: unknown } }, area: string) => {
+    if (area !== "local" || !changes[BACKUP_STALE]) return;
+    $("backupState").textContent = changes[BACKUP_STALE].newValue
+      ? "Backup is out of date. Update it when rwp-na is available."
+      : "Settings backup is on.";
+  },
+);
+
+bind("backupEnable", async () => {
+  await requestBackup("enable");
+});
+bind("backupRestore", async () => {
+  if (await requestBackup("restore")) {
+    await loadPrefs(false);
+    resetDestinationReview();
+  }
+});
+bind("backupForget", async () => {
+  await requestBackup("forget");
+});
+
+async function loadPrefs(includeDestination: boolean) {
+  const prefs = await chrome.storage.local.get({
+    ...BACKUP_DEFAULTS,
+    upwebChannel: "",
+    upwebToken: "",
+  });
+  input("ownedChannels").checked = prefs.upwebOwnedChannels;
+  input("cap").value = String(prefs.upwebCap / 1e6);
+  input("styles").checked = prefs.upwebStyles;
+  input("silent").checked = prefs.upwebSilent;
+  if (includeDestination) {
+    input("channel").value = prefs.upwebChannel;
+    input("token").value = prefs.upwebToken;
+    input("remember").checked = !!prefs.upwebToken;
+  }
+}
+
 async function init() {
   if (!Number.isSafeInteger(tab) || tab < 1)
     throw new Error("Open upweb from the toolbar on the page to archive.");
@@ -567,21 +637,8 @@ async function init() {
   await chrome.storage.local.setAccessLevel({
     accessLevel: "TRUSTED_CONTEXTS",
   });
-  const prefs = await chrome.storage.local.get({
-    upwebChannel: "",
-    upwebOwnedChannels: false,
-    upwebCap: DEFAULT_CAP,
-    upwebSilent: true,
-    upwebStyles: true,
-    upwebToken: "",
-  });
-  input("channel").value = prefs.upwebChannel;
-  input("ownedChannels").checked = prefs.upwebOwnedChannels;
-  input("cap").value = String(prefs.upwebCap / 1e6);
-  input("styles").checked = prefs.upwebStyles;
-  input("silent").checked = prefs.upwebSilent;
-  input("token").value = prefs.upwebToken;
-  input("remember").checked = !!prefs.upwebToken;
+  await requestBackup("auto").catch(() => {});
+  await loadPrefs(true);
   $("preview").hidden = false;
 }
 void init().catch((error) => status(String(error), true));

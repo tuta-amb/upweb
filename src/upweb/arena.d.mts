@@ -1,3 +1,4 @@
+export const REPLAY: string;
 export const DEFAULT_CAP: number;
 export const MAX_CAP: number;
 export const isID: (id: unknown) => boolean;

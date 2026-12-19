@@ -1,4 +1,5 @@
 import { BrowserRecorder } from "./browser-recorder";
+import { setupViewerBackup } from "../upweb/backup-worker";
 
 import { CollectionLoader } from "@webrecorder/wabac/swlib";
 
@@ -403,6 +404,7 @@ async function disableCSPForTab(tabId: string) {
 
 // ===========================================================================
 chrome.runtime.onInstalled.addListener(main);
+setupViewerBackup();
 
 if (self.importScripts) {
   self.importScripts("sw.js");
