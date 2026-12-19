@@ -26,7 +26,7 @@ const fakeBlocks = [
   [126, "Web design field index", "Studio Archive", "public", "#506245"],
   [127, "A field guide to indexes", "Lab notes", "public", "#544064"],
 ].map(([id, title, name, visibility, color]) => ({
-  id, title, type: "Attachment", visibility, color,
+  id, title, type: "Attachment", visibility, color, source: { url: capture.url },
   created_at: "2026-12-15T13:00:00Z", user: { name },
   metadata: { upweb_version: 1, wacz_start: capture.start, wacz_length: capture.length },
   attachment: { url: blockURL, file_size: pdf.length, content_type: "application/pdf" },
@@ -68,7 +68,13 @@ const replay = createServer(async (req, res) => {
   const asset = path === "/" ? "index.html" : path.slice(1);
   if (!/^(index\.html|bridge\.(js|css)|ui\.js|player\/(ui|sw)\.js)$/.test(asset)) return res.writeHead(404).end();
   res.setHeader("Content-Type", types[asset.split(".").at(-1)]);
-  res.end(await readFile(resolve("dist/viewer-replay-host", asset)));
+  assert.equal(req.headers.authorization, undefined, "The replay host never receives the token");
+  let body = await readFile(resolve("dist/viewer-replay-host", asset));
+  if (asset === "index.html") body = body.toString().replace(
+    'name="upweb-viewer-origin" content="https://rwp-na.stag.lol"',
+    `name="upweb-viewer-origin" content="${new URL(origin).origin}"`,
+  );
+  res.end(body);
 });
 await new Promise((ready) => replay.listen(0, "127.0.0.1", ready));
 const replayOrigin = `http://127.0.0.1:${replay.address().port}`;
@@ -91,8 +97,12 @@ const server = createServer(async (req, res) => {
       return res.writeHead(404).end();
     const asset = path.slice("/viewer/".length) || "index.html";
     let body = await readFile(resolve("dist/viewer", asset));
-    if (asset === "index.html" && split) {
-      body = body.toString().replace('name="upweb-replay-host" content=""', `name="upweb-replay-host" content="${replayOrigin}/"`);
+    if (asset === "index.html") {
+      body = body.toString().replace(
+        'name="upweb-replay-host" content="https://sandbox-rwp-na.stag.lol/"',
+        `name="upweb-replay-host" content="${split ? `${replayOrigin}/` : ""}"`,
+      );
+      if (split) body = body.replace('name="upweb-remember-token" content="disabled"', 'name="upweb-remember-token" content="enabled"');
     }
     if (asset === "index.html" && ["range", "failed-mirror"].includes(mode)) {
       body = body
@@ -315,6 +325,7 @@ try {
     await page.getByText(/Set an Are.na token to search/).waitFor();
     assert.deepEqual(searches, []);
     await page.getByRole("button", { name: "Set Are.na token" }).click();
+    assert.equal(await page.getByRole("checkbox", { name: /Remember token/ }).isVisible(), false);
     await page.screenshot({ path: `${fixture}/viewer-token.png` });
     await page.getByLabel("Token", { exact: true }).fill(token);
     await page.getByRole("button", { name: "Use token" }).click();
@@ -364,6 +375,50 @@ try {
     await page.getByRole("button", { name: "Forget token" }).click();
     await page.getByText(/Set an Are.na token to search/).waitFor();
     console.log("Search, pagination, private channel, private archive, bearer scoping, and token replacement/removal passed.");
+  }
+  if (split) {
+    await page.setViewportSize({ width: 1120, height: 760 });
+    await page.getByRole("link", { name: "Search", exact: true }).click();
+    await page.getByText(/Set an Are.na token to search/).waitFor();
+    const setToken = page.getByRole("button", { name: "Set Are.na token" });
+    const remember = page.getByRole("checkbox", { name: /Remember token/ });
+    const enter = () => page.getByLabel("Token", { exact: true }).fill(token);
+    const use = () => page.getByRole("button", { name: "Use token" }).click();
+    const result = page.getByRole("link", { name: /Private research notebook/ });
+    await setToken.click();
+    await remember.waitFor();
+    assert.equal(await remember.isChecked(), false);
+    await enter();
+    await use();
+    await result.waitFor();
+    await page.reload();
+    await page.getByText(/Set an Are.na token to search/).waitFor();
+    await setToken.click();
+    await remember.waitFor();
+    assert.equal(await remember.isChecked(), false);
+    await page.screenshot({ path: `${fixture}/viewer-remember-token.png` });
+    await enter();
+    await remember.check();
+    await use();
+    await result.waitFor();
+    await page.reload();
+    await result.waitFor();
+    assert.equal(page.url().includes(token), false);
+    const nav = page.waitForEvent("framenavigated", {
+      predicate: (frame) => frame.url().startsWith(replayOrigin) && /mp_\//.test(frame.url()),
+    });
+    await result.click();
+    const privateReplay = await nav;
+    await privateReplay.getByRole("heading", { name: "First captured page" }).waitFor();
+    assert.deepEqual(blockRequests.at(-1), [125, `Bearer ${token}`]);
+    await page.getByRole("button", { name: "Update Are.na token" }).click();
+    assert.equal(await remember.isChecked(), true);
+    await page.getByRole("button", { name: "Forget token" }).click();
+    await page.getByText(/This block was not found or is not public/).waitFor();
+    await page.reload();
+    await page.getByText(/This block was not found or is not public/).waitFor();
+    assert.deepEqual(blockRequests.at(-1), [125, undefined]);
+    console.log("Opt-in token survives reload, opens a private archive across origins, then is removed by Forget token.");
   }
   console.log(
     `Static ReplayWeb.page: landing, two error states, URL/ID, byte-exact WACZ download, and full-page desktop/mobile replay passed (${s3Ranges.length} S3 request(s), ${cdnRanges.length} attachments.are.na request(s)).`,
