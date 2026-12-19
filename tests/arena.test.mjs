@@ -4,6 +4,7 @@ import {
   arena,
   blockPayload,
   checkSize,
+  isChannelRef,
   replayDescription,
 } from "../src/upweb/arena.mjs";
 
@@ -80,6 +81,13 @@ test("creates a file block with custom metadata and updates its description sepa
   assert.throws(() => checkSize(1000, 2001, 3000), /exceeds/);
 });
 
+test("channel refs accept slugs with leading separators without accepting URL paths", () => {
+  assert.deepEqual(blockPayload({ channel: "_-bs" }).channel_ids, ["_-bs"]);
+  assert.deepEqual(blockPayload({ channel: "7" }).channel_ids, [7]);
+  for (const ref of ["", "../bs", "bs?x", "my channel", "a".repeat(241)])
+    assert.equal(isChannelRef(ref), false, ref);
+});
+
 const own = { type: "User", id: 31, name: "Fixture user" };
 const other = { type: "Group", id: 31, name: "Same numeric ID" };
 const channel = (id, slug, title, owner, visibility = "public") => ({
@@ -93,7 +101,7 @@ const channel = (id, slug, title, owner, visibility = "public") => ({
 });
 
 test("channel suggestions prioritize owned private matches across pages and deduplicate search results", async () => {
-  const mine = channel(7, "ecru-archives", "Écru Archives", own, "private");
+  const mine = channel(7, "_-ecru-archives", "Écru Archives", own, "private");
   const theirs = channel(8, "other-archive", "Other Archive", other);
   const remoteOwned = channel(9, "remote-archive", "Remote Archive", own);
   const meURLs = [];
@@ -124,7 +132,7 @@ test("channel suggestions prioritize owned private matches across pages and dedu
   assert.deepEqual(
     items.map(({ slug, owned }) => [slug, owned]),
     [
-      ["ecru-archives", true],
+      ["_-ecru-archives", true],
       ["remote-archive", true],
       ["other-archive", false],
     ],

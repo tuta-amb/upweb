@@ -5,6 +5,8 @@ export const MAX_CAP = 250_000_000;
 export const DEFAULT_CAP = MAX_CAP;
 const COVER_CAP = 25_000_000;
 export const isID = (id) => /^[1-9]\d{0,14}$/.test(String(id));
+export const isChannelRef = (value) =>
+  typeof value === "string" && /^[a-z0-9_-]{1,240}$/i.test(value);
 
 export function checkSize(pdf, wacz, cap) {
   if (!Number.isSafeInteger(cap) || cap < 1 || cap > MAX_CAP)
@@ -26,7 +28,7 @@ export function blockPayload({
   start,
   length,
 }) {
-  if (!/^[a-z0-9][a-z0-9_-]{0,239}$/i.test(String(channel)))
+  if (!isChannelRef(channel))
     throw new Error("Enter an Are.na channel slug or ID.");
   return {
     value,
@@ -146,7 +148,7 @@ export function arena(token, fetcher = fetch) {
           item.type !== "Channel" ||
           item.state !== "available" ||
           !isID(item.id) ||
-          !/^[a-z0-9][a-z0-9_-]{0,239}$/i.test(item.slug) ||
+          !isChannelRef(item.slug) ||
           typeof item.title !== "string" ||
           unique.has(item.id)
         )

@@ -1,6 +1,7 @@
 export const DEFAULT_CAP: number;
 export const MAX_CAP: number;
 export const isID: (id: unknown) => boolean;
+export const isChannelRef: (value: unknown) => boolean;
 export function checkSize(pdf: number, wacz: number, cap: number): void;
 export function blockPayload(payload: {
   title: string;
