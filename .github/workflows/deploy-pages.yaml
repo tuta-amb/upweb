@@ -22,7 +22,7 @@ jobs:
     name: Publish both production sites
     if: github.repository == 'tuta-amb/upweb' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions: {}
     concurrency:
       group: upweb-cloudflare-pages-production
@@ -94,8 +94,6 @@ jobs:
           printf 'deployed=true\n' >> "$GITHUB_OUTPUT"
       - name: Verify live ReplayWeb.page assets on both sites
         if: inputs.verify_replay_assets && steps.publish.outputs.deployed == 'true'
-        env:
-          TESTED_SHA: ${{ inputs.revision }}
         run: |
           node --input-type=module <<'JS'
           import { readFile } from 'node:fs/promises';
@@ -108,11 +106,13 @@ jobs:
           ];
           await Promise.all(targets.map(async ([address, path]) => {
             const expected = await readFile(path);
-            const url = new URL(address);
-            url.searchParams.set('upweb-verify', process.env.TESTED_SHA);
-            for (let attempt = 0; attempt < 8; attempt++) {
+            // The public routes are cached for 300 seconds. Verify the ordinary
+            // client URL after allowing at least that long for propagation.
+            const deadline = Date.now() + 360_000;
+            let result;
+            while (true) {
               try {
-                const res = await fetch(url, {
+                const res = await fetch(address, {
                   headers: { 'Cache-Control': 'no-cache' },
                   redirect: 'error',
                   signal: AbortSignal.timeout(10000),
@@ -121,11 +121,13 @@ jobs:
                   console.log(`Verified ${address}`);
                   return;
                 }
-              } catch {
-                // Pages/domain propagation may temporarily return a network error.
+                result = res.ok ? 'different bytes' : `HTTP ${res.status}`;
+              } catch (error) {
+                result = error.message;
               }
-              if (attempt < 7) await setTimeout(5000);
+              if (Date.now() >= deadline) break;
+              await setTimeout(10000);
             }
-            throw new Error(`Could not verify the tested asset at ${address}`);
+            throw new Error(`Could not verify the tested asset at ${address}: ${result}`);
           }));
           JS
