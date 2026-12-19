@@ -9,6 +9,7 @@ import { BACKUP_DEFAULTS, BACKUP_STALE } from "./backup.mjs";
 import { credentialID } from "./credential.mjs";
 import { embedArchive } from "./pdf.mjs";
 import { setupChannelPicker } from "./channel-picker";
+import { armNativeCaptureUpload } from "./upload-network";
 import { guardUploadRedirects, putAsset } from "./upload-transport";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
@@ -408,48 +409,59 @@ async function confirmUpload() {
   const { bytes, start, length } = packaged;
   const progress = $<HTMLProgressElement>("uploadProgress");
   const transfer = $("uploadTransfer");
-  const detail = $("uploadDetail");
+  const pdfDetail = $("uploadPdfDetail");
+  const coverDetail = $("uploadCoverDetail");
   status("Preparing secure upload…");
-  detail.textContent = "Getting upload URLs…";
+  pdfDetail.textContent = "Getting upload URLs…";
+  coverDetail.textContent = "Getting upload URLs…";
   progress.removeAttribute("value");
   transfer.hidden = false;
   let quietTimer: number | undefined;
-  const waitForBytes = (label: string) => {
-    detail.textContent = label || "Waiting for byte counts…";
-    quietTimer = window.setTimeout(() => {
-      // An S3 response may still be pending even when the renderer gets no
-      // further XHR events. Do not infer that any unseen bytes were sent.
-      status("Still uploading or waiting for storage…");
-      detail.textContent = label ? `${label} · waiting for an update` : "Waiting for an update…";
-    }, TRANSFER_QUIET_MS);
-  };
   const [value, coverURL] = await (async () => {
     await guardUploadRedirects();
+    let nativeUploadReady: Promise<void> | undefined;
     return account.uploadAssets(
       new Blob([bytes], { type: "application/pdf" }),
       cover,
       filename(),
       cap(),
       {
-        put: putAsset,
-        onProgress: (loaded, total) => {
-          window.clearTimeout(quietTimer);
-          if (loaded === 0) {
-            // A fast or buffered upload can finish between XHR samples. Until
-            // Chrome reports bytes, show activity without inventing a percent.
-            status("Uploading PDF and cover…");
-            waitForBytes("");
+        put: async (...args) => {
+          // Both presigned URLs are validated before arming these direct PUTs.
+          await (nativeUploadReady ??= armNativeCaptureUpload());
+          return putAsset(...args);
+        },
+        onAssetProgress: ({ kind, loaded, total, confirmed }) => {
+          if (kind === "cover") {
+            coverDetail.textContent = confirmed
+              ? "Storage confirmed"
+              : loaded === total
+                ? "Waiting for storage confirmation…"
+                : "Uploading…";
             return;
           }
-          const percent = (100 * loaded) / total;
-          progress.value = percent;
-          if (loaded === total) {
-            status("Bytes sent. Waiting for storage to confirm…");
-            detail.textContent = "100% sent · waiting for storage";
-          } else {
-            status("Uploading PDF and cover…");
-            waitForBytes(percent < 1 ? "<1%" : `${Math.floor(percent)}%`);
+          window.clearTimeout(quietTimer);
+          if (confirmed || loaded === total) {
+            progress.value = 100;
+            pdfDetail.textContent = confirmed
+              ? "Storage confirmed"
+              : "Chrome reported 100% · waiting for storage";
+            return;
           }
+          if (loaded > 0) {
+            const percent = (100 * loaded) / total;
+            progress.value = percent;
+            pdfDetail.textContent =
+              percent < 1 ? "<1%" : `${Math.floor(percent)}%`;
+          } else {
+            status("Uploading to Are.na…");
+            pdfDetail.textContent = "Waiting for Chrome's byte count…";
+          }
+          quietTimer = window.setTimeout(() => {
+            // A stalled callback does not tell us whether S3 has the body.
+            progress.removeAttribute("value");
+            pdfDetail.textContent = "No recent byte count from Chrome…";
+          }, TRANSFER_QUIET_MS);
         },
       },
     );

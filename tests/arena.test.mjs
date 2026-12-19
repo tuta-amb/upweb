@@ -214,7 +214,7 @@ const uploadFixture = (mutate = (files) => files) =>
 const testPdf = new Blob([new Uint8Array(90)], { type: "application/pdf" });
 const testCover = new Blob([new Uint8Array(10)], { type: "image/png" });
 
-test("counts PDF and cover bytes together and waits for both storage responses", async () => {
+test("keeps PDF and cover byte counts separate from storage confirmation", async () => {
   const progress = [];
   const pending = [];
   let bothStarted;
@@ -227,7 +227,8 @@ test("counts PDF and cover bytes together and waits for both storage responses",
     "file.pdf",
     100,
     {
-      onProgress: (...sizes) => progress.push(sizes),
+      onAssetProgress: ({ kind, loaded, total, confirmed }) =>
+        progress.push([kind, loaded, total, confirmed]),
       put: (url, body, signal, report) =>
         new Promise((resolve) => {
           pending.push({ report, resolve });
@@ -241,16 +242,21 @@ test("counts PDF and cover bytes together and waits for both storage responses",
   });
   await started;
   pending[1].report(10);
-  pending[0].report(30);
-  pending[0].report(28);
-  pending[0].report(92);
   pending[1].resolve(200);
   await Promise.resolve();
   assert.deepEqual(progress, [
-    [0, 100],
-    [10, 100],
-    [40, 100],
-    [100, 100],
+    ["pdf", 0, 90, false],
+    ["cover", 0, 10, false],
+    ["cover", 10, 10, false],
+    ["cover", 10, 10, true],
+  ]);
+  pending[0].report(30);
+  pending[0].report(28);
+  pending[0].report(NaN);
+  pending[0].report(92);
+  assert.deepEqual(progress.slice(4), [
+    ["pdf", 30, 90, false],
+    ["pdf", 90, 90, false],
   ]);
   assert.equal(
     done,
@@ -259,6 +265,7 @@ test("counts PDF and cover bytes together and waits for both storage responses",
   );
   pending[0].resolve(200);
   const [pdf, cover] = await staged;
+  assert.deepEqual(progress.at(-1), ["pdf", 90, 90, true]);
   assert.match(pdf, /fixture-0$/);
   assert.match(cover, /fixture-1$/);
 });

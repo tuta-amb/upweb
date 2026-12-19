@@ -4,6 +4,7 @@ import {
   WorkerLoader,
 } from "@webrecorder/wabac/swlib";
 
+import { letCaptureUploadsUseNativeXHR } from "../upweb/upload-network";
 import { ExtAPI } from "./api";
 import { RecordingCollections } from "./recproxy";
 
@@ -21,6 +22,7 @@ if (self.registration) {
 
   if (self.location.origin.startsWith("chrome-extension://")) {
     defaultConfig["injectScripts"] = ["/ruffle/ruffle.js"];
+    letCaptureUploadsUseNativeXHR(self);
   }
   addProxyAllowPaths(["/ruffle/"]);
 

@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { createServer } from "node:http";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { createServer as createTLSServer } from "node:https";
 import { execFileSync } from "node:child_process";
 import { chromium } from "playwright-core";
@@ -33,7 +33,10 @@ const countColor = (page, png, rgb) =>
   );
 const countMagenta = (page, png) => countColor(page, png, [255, 0, 255]);
 const countTopMarker = (page, png) => countColor(page, png, [0, 255, 0]);
+const recordingPayload = randomBytes(2_000_000);
 const server = createServer(({ url }, res) => {
+  if (url === "/fixture-large.bin")
+    return res.writeHead(200, { "content-type": "application/octet-stream", "cache-control": "no-store" }).end(recordingPayload);
   if (url === "/replay-test.css")
     return res.writeHead(200, { "content-type": "text/css" }).end("main { color: rgb(16, 74, 103); }");
   if (url === "/replay-test.js")
@@ -283,6 +286,7 @@ try {
     .getByText("Recording is on.", { exact: false })
     .waitFor({ timeout: 15000 });
   await site.getByRole("heading", { name: "First captured page" }).waitFor();
+  await site.evaluate(async () => (await (await fetch("/fixture-large.bin")).arrayBuffer()).byteLength);
   await site.getByRole("link", { name: "Second page" }).click();
   await site.getByRole("heading", { name: "Second captured page" }).waitFor();
   await control.getByText(/0 pending request/).waitFor({ timeout: 10000 });
@@ -453,6 +457,7 @@ try {
   const pdf = await readFile(resolve(files, "embedded.pdf"));
   const wacz = await readFile(resolve(files, "archive.wacz"));
   assert.equal(hash(pdf.subarray(start, start + wacz.length)), hash(wacz));
+  assert.ok(png.length / (pdf.length + png.length) < 0.05, "The cover alone must contribute under 5% of the old aggregate bar");
   const listCaptures = () =>
     control.evaluate(
       async () => (await (await fetch("/w/api/coll-index")).json()).colls,
@@ -562,7 +567,7 @@ try {
   };
   const saveWacz = control.getByRole("button", { name: "Save WACZ locally" });
   await clickUpload();
-  await control.getByText("Getting upload URLs…", { exact: true }).waitFor();
+  await control.locator("#uploadPdfDetail").filter({ hasText: "Getting upload URLs…" }).waitFor();
   assert.equal(await control.locator("#uploadProgress").getAttribute("value"), null);
   assert.equal(await signIn.isVisible(), false, "an authenticated upload must not show Sign in");
   await control.screenshot({ path: resolve(files, "upload-preparing.png"), fullPage: true });
@@ -618,16 +623,33 @@ try {
     assert.ok(await captureStorage());
     assert.equal((await getCalls()).some(({ method, path }) => method === "POST" && path === "/v3/blocks"), false);
   };
-  const waitingForStorage = /waiting for storage|waiting for an update/i;
-  // No artificial network throttling here. Even after the real server has the
-  // bytes, Chrome can omit intermediate progress until a response arrives.
+  const pdfDetail = control.locator("#uploadPdfDetail");
+  const coverConfirmed = control.locator("#uploadCoverDetail").filter({ hasText: "Storage confirmed" });
+  const pdfBar = control.locator("#uploadProgress");
+  const waitingForStorage = pdfDetail.filter({ hasText: /reported 100%.*waiting for storage/i });
+
+  // Hold only the start of the PDF XHR so the cover can finish first. The
+  // actual sends, progress events and responses all come from Chromium.
+  await control.evaluate(() => {
+    const send = XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.send = function (body) {
+      if (!(body instanceof Blob) || body.type !== "application/pdf")
+        return send.call(this, body);
+      XMLHttpRequest.prototype.send = send;
+      window.releaseFixturePdf = () => send.call(this, body);
+    };
+  });
   storageMode = "fail-pdf-response";
   await clickUpload();
-  await awaitStored();
-  await control.locator("#uploadDetail").filter({ hasText: waitingForStorage }).waitFor();
-  assert.notEqual(await control.locator("#uploadProgress").getAttribute("value"), "0");
+  await coverConfirmed.waitFor();
+  await pdfDetail.filter({ hasText: "No recent byte count from Chrome" }).waitFor();
+  assert.equal(await pdfBar.getAttribute("value"), null);
+  assert.equal(storedAssets.length, 1, "Only the cover has reached storage");
   await noPrematureCreate();
-  await control.screenshot({ path: resolve(files, "upload-waiting-for-storage.png"), fullPage: true });
+  await control.screenshot({ path: resolve(files, "upload-cover-confirmed-pdf-indeterminate.png"), fullPage: true });
+  await control.evaluate(() => window.releaseFixturePdf());
+  await awaitStored();
+  await noPrematureCreate();
   releaseStorage();
   await control.getByText(/storage rejected .*HTTP 503/).waitFor();
   assert.equal(await control.locator("#uploadTransfer").isVisible(), false);
@@ -644,15 +666,20 @@ try {
     uploadThroughput: Math.max(4000, Math.floor(pdf.length / 5)),
   });
   await clickUpload();
-  await control.waitForFunction(() => {
-    const value = document.getElementById("uploadProgress").value;
-    return value > 0 && value < 100;
-  });
+  const waitForPdfPercent = (min) => control.waitForFunction((floor) => {
+    const progress = document.getElementById("uploadProgress");
+    return progress.hasAttribute("value") && progress.value >= floor && progress.value < 100;
+  }, min);
+  await waitForPdfPercent(10);
+  await coverConfirmed.waitFor();
   assert.equal(await signIn.isVisible(), false, "the restored upload is visibly signed in");
   await control.screenshot({ path: resolve(files, "upload-progress.png"), fullPage: true });
+  await waitForPdfPercent(60);
   await awaitStored();
-  await control.locator("#uploadDetail").filter({ hasText: waitingForStorage }).waitFor();
+  await waitingForStorage.waitFor();
+  assert.equal(await pdfBar.getAttribute("value"), "100");
   await noPrematureCreate();
+  await control.screenshot({ path: resolve(files, "upload-waiting-for-storage.png"), fullPage: true });
   releaseStorage();
   await network.send("Network.emulateNetworkConditions", {
     offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1,

@@ -47,17 +47,21 @@ export function replayDescription(id) {
   return `View the full web archive in your browser ==[here](${REPLAY}#${id})==`;
 }
 
+export function isStorageUploadURL(url) {
+  return (
+    url.protocol === "https:" &&
+    !url.port &&
+    !url.hash &&
+    !url.username &&
+    !url.password &&
+    /^s3(?:[.-][a-z0-9-]+)?\.amazonaws\.com$/.test(url.hostname) &&
+    url.pathname.startsWith("/arena_images-temp/")
+  );
+}
+
 function putUrl(u) {
   const url = new URL(u);
-  if (
-    url.protocol !== "https:" ||
-    url.port ||
-    url.hash ||
-    url.username ||
-    url.password ||
-    !/^s3(?:[.-][a-z0-9-]+)?\.amazonaws\.com$/.test(url.hostname) ||
-    !url.pathname.startsWith("/arena_images-temp/")
-  )
+  if (!isStorageUploadURL(url))
     throw new Error("Are.na returned an unexpected upload host.");
   return url;
 }
@@ -215,32 +219,41 @@ export function arena(token, fetcher = fetch, onUnauthorized) {
           });
           return response.status;
         });
-      const total = pdf.size + cover.size;
+      const kinds = ["pdf", "cover"];
       const loaded = [0, 0];
       const controller = new AbortController();
       const signal = AbortSignal.any([
         controller.signal,
         AbortSignal.timeout(180_000),
       ]);
-      const report = (i, bytes) => {
+      const report = (i, confirmed = false) =>
+        options.onAssetProgress?.({
+          kind: kinds[i],
+          loaded: loaded[i],
+          total: blobs[i].size,
+          confirmed,
+        });
+      const advance = (i, bytes) => {
         if (signal.aborted || !Number.isFinite(bytes)) return;
         const next = Math.min(blobs[i].size, bytes);
         if (next <= loaded[i]) return;
         loaded[i] = next;
-        options.onProgress?.(loaded[0] + loaded[1], total);
+        report(i);
       };
-      options.onProgress?.(0, total);
       try {
         return await Promise.all(
           assets.map(async ({ url, value }, i) => {
+            report(i);
             const status = await put(url, blobs[i], signal, (n) =>
-              report(i, n),
+              advance(i, n),
             );
             if (status < 200 || status >= 300)
               throw new Error(
                 `Are.na storage rejected ${files[i].filename} (HTTP ${status}).`,
               );
-            report(i, blobs[i].size);
+            signal.throwIfAborted();
+            loaded[i] = blobs[i].size;
+            report(i, true);
             return value;
           }),
         );

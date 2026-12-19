@@ -4,6 +4,7 @@ export const MAX_CAP: number;
 export const isID: (id: unknown) => boolean;
 export const isChannelRef: (value: unknown) => boolean;
 export function checkSize(pdf: number, wacz: number, cap: number): void;
+export function isStorageUploadURL(url: URL): boolean;
 export function blockPayload(payload: {
   title: string;
   url: string;
@@ -44,7 +45,12 @@ export function arena(
     filename: string,
     cap: number,
     options?: {
-      onProgress?: (loaded: number, total: number) => void;
+      onAssetProgress?: (progress: {
+        kind: "pdf" | "cover";
+        loaded: number;
+        total: number;
+        confirmed: boolean;
+      }) => void;
       put?: (
         url: URL,
         body: Blob,
