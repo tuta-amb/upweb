@@ -5,6 +5,9 @@ set -euo pipefail
 upstream=$(git rev-parse --verify 'FETCH_HEAD^{commit}')
 base=$(git rev-parse --verify 'HEAD^{commit}')
 bundle=${1:?bundle output path required}
+export GIT_AUTHOR_NAME='github-actions[bot]' GIT_COMMITTER_NAME='github-actions[bot]'
+export GIT_AUTHOR_EMAIL='41898282+github-actions[bot]@users.noreply.github.com'
+export GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
 printf 'base=%s\nupstream=%s\n' "$base" "$upstream" >> "$GITHUB_OUTPUT"
 
 if git merge-base --is-ancestor "$upstream" "$base"; then
@@ -18,10 +21,11 @@ block() {
   printf '%s\n' "$1" >> "$GITHUB_STEP_SUMMARY"
 }
 
-if ! git merge-base "$base" "$upstream" >/dev/null; then
+if ! common_base=$(git merge-base "$base" "$upstream"); then
   block 'The histories have no common ancestor.'
   exit 0
 fi
+printf 'Common ancestor: %s\n' "$common_base"
 
 if ! git -c core.hooksPath=/dev/null merge --no-ff --no-commit "$upstream"; then
   if git rev-parse -q --verify MERGE_HEAD; then
@@ -46,9 +50,7 @@ if ! git diff --cached --quiet -- .github/workflows .github/actions .github/scri
 fi
 
 # The commit is made without running anything from the candidate tree.
-git -c core.hooksPath=/dev/null -c user.name='github-actions[bot]' \
-  -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-  commit -m 'Merge upstream ArchiveWeb.page main'
+git -c core.hooksPath=/dev/null commit -m 'Merge upstream ArchiveWeb.page main'
 git branch sync-candidate HEAD
 git bundle create "$bundle" refs/heads/sync-candidate "^$base"
 printf 'status=candidate\nsha=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
