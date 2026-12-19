@@ -67,10 +67,6 @@ const server = createServer(
       if (!/^(index\.html|app\.js|viewer\.css|upweb\.css|isolated-replay\/ui\.js|fonts\/[\w.-]+\.woff2)$/.test(asset))
         return res.writeHead(404).end();
       let body = await readFile(resolve("dist/viewer", asset));
-      if (asset === "index.html") body = body.toString().replace(
-        'name="upweb-remember-token" content="disabled"',
-        'name="upweb-remember-token" content="enabled"',
-      );
       const mime = { html: "text/html", js: "text/javascript", css: "text/css", woff2: "font/woff2" };
       return res.writeHead(200, { "content-type": mime[asset.split(".").at(-1)], "cache-control": "no-store" }).end(body);
     }
