@@ -1,6 +1,6 @@
 {
-  "name": "upweb • ArchiveWeb.page",
-  "description": "Print, archive, and save pages to Are.na",
+  "name": "upweb",
+  "description": "Save web pages as PDFs with replayable web archives. Save locally or upload to Are.na.",
   "version": "$VERSION",
   "permissions": [
     "debugger",
@@ -19,12 +19,15 @@
     "service_worker": "bg.js"
   },
   "icons": {
-    "32": "$ICON",
-    "128": "$ICON"
+    "16": "icons/upweb-16.png",
+    "32": "icons/upweb-32.png",
+    "48": "icons/upweb-48.png",
+    "128": "icons/upweb-128.png"
   },
   "action": {
     "default_icon": {
-      "32": "$ICON"
+      "16": "icons/upweb-16.png",
+      "32": "icons/upweb-32.png"
     },
     "default_title": "upweb",
     "default_popup": "upweb-launch.html"

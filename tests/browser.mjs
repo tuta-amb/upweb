@@ -39,6 +39,26 @@ try {
     if (msg.type() === "error") console.error("worker:", msg.text());
   });
   const origin = `chrome-extension://${new URL(worker.url()).host}`;
+  const manifest = await worker.evaluate(() => chrome.runtime.getManifest());
+  assert.equal(manifest.name, "upweb");
+  assert.equal(manifest.action.default_title, "upweb");
+  for (const size of [16, 32, 48, 128]) {
+    const icon = await readFile(resolve(extension, manifest.icons[size]));
+    assert.equal(icon.readUInt32BE(16), size);
+    assert.equal(icon.readUInt32BE(20), size);
+    if (size <= 32) {
+      assert.equal(manifest.action.default_icon[size], manifest.icons[size]);
+    }
+  }
+  const launcher = await ctx.newPage();
+  await launcher.goto(`${origin}/${manifest.action.default_popup}`);
+  assert.equal(await launcher.title(), "upweb");
+  const launcherIcon = launcher.locator("header img");
+  await launcherIcon.waitFor();
+  assert.ok(
+    await launcherIcon.evaluate((img) => img.complete && img.naturalWidth > 0),
+  );
+  await launcher.close();
   const site = ctx.pages()[0];
   const fixture = `http://127.0.0.1:${server.address().port}`;
   await site.goto(fixture);

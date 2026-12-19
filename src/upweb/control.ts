@@ -109,7 +109,7 @@ async function rec(upweb: "start" | "stop" | "status") {
     title: source.title,
   });
   if (!result || result.error)
-    throw new Error(result?.error ?? "ArchiveWeb.page did not respond.");
+    throw new Error(result?.error ?? "upweb did not respond.");
   return result;
 }
 
@@ -211,7 +211,7 @@ bind("print", async () => {
     return decoder(result.data);
   });
   await setStyles(false);
-  status("Starting ArchiveWeb.page and reloading the original site…");
+  status("Starting upweb and reloading the original site…");
   collection = (await rec("start")).coll;
   $("preview").hidden = true;
   $("record").hidden = false;
@@ -239,7 +239,7 @@ bind("finish", async () => {
   );
   if (!response.ok)
     throw new Error(
-      `WACZ export returned HTTP ${response.status}. The recording remains in ArchiveWeb.page.`,
+      `WACZ export returned HTTP ${response.status}. The recording remains in upweb.`,
     );
   wacz = new Uint8Array(await response.arrayBuffer());
   $("record").hidden = true;
