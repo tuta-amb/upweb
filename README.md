@@ -58,6 +58,12 @@ For a standalone viewer instead, set `upweb-replay-host` to an empty string. The
 
 If you set CSP or framing headers, allow the viewer to frame this separate host (for example, with `Content-Security-Policy: frame-ancestors https://rwp-na.stag.lol` on the host); a blanket `X-Frame-Options: SAMEORIGIN` on the separate replay origin prevents playback. The main viewer and replay host artifacts are separate on purpose.
 
+### Cloudflare Pages deploys
+
+After the build and browser tests pass on a push to `main`, GitHub Actions uses Wrangler to publish the replay host (`dist/viewer-replay-host/`) to `stag-sandbox-rwp-na` first, then the viewer (`dist/viewer/`) to `stag-rwp-na`. Both Pages projects must use `main` as their production branch. Set the `CLOUDFLARE_API_TOKEN` repository secret to a token with Cloudflare Pages write access and the `CLOUDFLARE_ACCOUNT_ID` repository variable to the account ID. CI still uploads the build artifacts.
+
+PRs and manual CI runs do not deploy. The scheduled upstream sync pushes using GitHub's built-in token, which does not trigger this workflow. The next normal push to `main` will deploy any included sync changes.
+
 ### OAuth callback and optional remembered sign-in
 
 The viewer uses [Are.na's Authorization Code flow with PKCE](https://www.are.na/developers/explore/authentication/post-token). Its public client ID is bundled; there is no client secret. The registered redirect is exactly `https://rwp-na.stag.lol/oauth`. Cloudflare Pages uses the supplied `_redirects` file to serve the same `index.html` at `/oauth` via an internal rewrite (HTTP 200). On another host, set up that rewrite yourself without stripping the query or redirecting to `/`; a callback test in a signed-in browser is still needed after deployment. To host the OAuth-enabled viewer on another origin, register the matching callback and configure the client ID and `upweb-oauth-redirect` for that deployment. The extension is pinned to `rwp-na.stag.lol`.
