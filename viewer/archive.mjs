@@ -1,4 +1,5 @@
-import { API, MAX_CAP, isID } from "../src/upweb/arena.mjs";
+import { MAX_CAP, isID } from "../src/upweb/arena.mjs";
+import { arenaGET, isUpwebPDF } from "./arena.mjs";
 
 function attachmentURL(value) {
   const url = URL.parse(value);
@@ -72,25 +73,30 @@ async function readSlice(response, start, length, signal) {
 
 export async function openArchive(
   id,
-  { fetcher = fetch, proxy = "", signal = new AbortController().signal } = {},
+  { fetcher = fetch, token, proxy = "", signal = new AbortController().signal } = {},
 ) {
   if (!isID(id)) throw new Error("Enter a valid Are.na block ID.");
   const request = (url, timeout, headers) =>
     fetcher(url, {
       credentials: "omit",
       redirect: "error",
+      referrerPolicy: "no-referrer",
+      cache: "no-store",
       headers,
       signal: AbortSignal.any([signal, AbortSignal.timeout(timeout)]),
     });
-  const r = await request(`${API}/blocks/${id}`, 15_000);
-  if ([403, 404].includes(r.status))
-    throw new Error("This block was not found or is not public.");
+  const r = await arenaGET(`/blocks/${id}`, { token, fetcher, signal });
+  const unavailable = token
+    ? "This block was not found or your token cannot access it."
+    : "This block was not found or is not public. Set a token to open private blocks.";
+  if (r.status === 401 && token)
+    throw new Error("Are.na rejected the token. Set or update it to open private blocks.");
+  if ([401, 403, 404].includes(r.status)) throw new Error(unavailable);
   if (r.status === 429)
     throw new Error("Are.na is limiting requests. Try again in a minute.");
   if (!r.ok) throw new Error("Could not read the Are.na block.");
   const block = await r.json();
-  if (block.visibility !== "public")
-    throw new Error("This block was not found or is not public.");
+  if (!token && block.visibility !== "public") throw new Error(unavailable);
   if (block.state === "processing")
     throw new Error(
       "Are.na is still processing this block. Try again shortly.",
@@ -98,16 +104,12 @@ export async function openArchive(
   if (block.state === "failed")
     throw new Error("Are.na could not process the attachment.");
   const {
-    upweb_version,
     wacz_start: start,
     wacz_length: length,
   } = block.metadata ?? {};
   const pdf = block.attachment;
   if (
-    block.type !== "Attachment" ||
-    !pdf?.url ||
-    pdf.content_type !== "application/pdf" ||
-    upweb_version !== 1
+    !isUpwebPDF(block) || !pdf?.url
   ) {
     throw new Error(
       "This block does not contain an upweb PDF with a WACZ archive.",
@@ -128,7 +130,9 @@ export async function openArchive(
     throw new Error("This block has an invalid WACZ byte range.");
   }
   const cdn = attachmentURL(pdf.url);
-  const mirror = s3Mirror(cdn, String(id), proxy);
+  // The public mirror is never used for private files. The CDN gets the exact
+  // attachment URL returned by the API, never the API bearer.
+  const mirror = block.visibility === "public" && s3Mirror(cdn, String(id), proxy);
   const headers = { Range: `bytes=${start}-${end - 1}` };
   let archive;
   if (mirror) {
@@ -152,7 +156,11 @@ export async function openArchive(
       archive = await readSlice(r, start, length, signal);
     else {
       void r.body?.cancel().catch(() => {});
-      throw new Error("The Are.na CDN did not return the requested PDF bytes.");
+      throw new Error(
+        [401, 403, 404].includes(r.status) && block.visibility !== "public"
+          ? "Are.na granted access to the block, but the attachment URL did not allow replay."
+          : "The Are.na CDN did not return the requested PDF bytes.",
+      );
     }
   }
   return {
