@@ -56,7 +56,9 @@ await Promise.all(
   ),
 );
 
-// The old URL must never serve the original replay worker again.
+// Keep the old script path as an inert worker, including requests from old
+// ReplayWeb.page tabs for /replay/sw.js?serveIndex=1. Do not redirect this URL:
+// browsers reject redirects when updating a registered service worker script.
 await copyFile(new URL("viewer/replay-retire.js", root), new URL("replay/sw.js", dest));
 
 const hostAssets = {
