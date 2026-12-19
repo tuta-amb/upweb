@@ -231,7 +231,7 @@ try {
   const ownChannel = {
     ...publicChannel,
     id: 80,
-    slug: "my-private-archive",
+    slug: "_-bs",
     title: "Private archive",
     visibility: "private",
     owner: fixtureUser,
@@ -258,7 +258,7 @@ try {
           "/v3/search": { data: [publicChannel, ownChannel] },
           "/v3/me": fixtureUser,
           "/v3/users/12/contents": { data: [ownChannel] },
-          "/v3/channels/my-private-archive": ownChannel,
+          "/v3/channels/_-bs": ownChannel,
         }[pathname];
         if (!data) throw new Error("Unexpected fixture endpoint");
         return Promise.resolve(Response.json(data));
@@ -292,12 +292,15 @@ try {
   });
   await picker.press("ArrowDown");
   await picker.press("Enter");
-  assert.equal(await picker.inputValue(), "my-private-archive");
+  assert.equal(await picker.inputValue(), "_-bs");
   assert.equal(await options.count(), 0);
+  await picker.fill("");
+  await picker.pressSequentially("_-bs");
+  assert.equal(await picker.inputValue(), "_-bs");
   await control.getByRole("button", { name: "Review destination" }).click();
   await control.getByText(/Upload to Private archive \(private\)\?/).waitFor();
   const calls = await control.evaluate(() => window.testArenaCalls);
-  assert.equal(calls.at(-1).pathname, "/v3/channels/my-private-archive");
+  assert.equal(calls.at(-1).pathname, "/v3/channels/_-bs");
   assert.ok(calls.every(({ method, hasAuth }) => method === "GET" && hasAuth));
 
   const start = +(await control.locator("#bytes").textContent())

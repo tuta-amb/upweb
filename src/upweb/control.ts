@@ -1,4 +1,11 @@
-import { arena, blockPayload, checkSize, DEFAULT_CAP, isID } from "./arena.mjs";
+import {
+  arena,
+  blockPayload,
+  checkSize,
+  DEFAULT_CAP,
+  isChannelRef,
+  isID,
+} from "./arena.mjs";
 import { embedArchive } from "./pdf.mjs";
 import { setupChannelPicker } from "./channel-picker";
 
@@ -338,7 +345,7 @@ async function confirmUpload() {
   const slug = input("channel").value.trim();
   const silent = input("silent").checked;
   if (!token) throw new Error("Enter an Are.na token with WRITE access.");
-  if (!/^[a-z0-9][a-z0-9_-]{0,239}$/i.test(slug))
+  if (!isChannelRef(slug))
     throw new Error("Enter an Are.na channel slug or ID.");
   const account = arena(token);
   const button = $<HTMLButtonElement>("upload");
