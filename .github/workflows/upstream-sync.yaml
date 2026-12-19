@@ -44,6 +44,7 @@ jobs:
           retention-days: 7
 
   validate:
+    name: Build and test the exact upstream merge candidate
     needs: prepare
     if: needs.prepare.outputs.status == 'candidate'
     permissions:
@@ -71,7 +72,10 @@ jobs:
           BASE_SHA: ${{ needs.prepare.outputs.base }}
           UPSTREAM_SHA: ${{ needs.prepare.outputs.upstream }}
           CANDIDATE_SHA: ${{ needs.prepare.outputs.sha }}
+          TESTED_SHA: ${{ needs.validate.outputs.tested_sha }}
         run: |
+          test -n "$TESTED_SHA"
+          test "$TESTED_SHA" = "$CANDIDATE_SHA"
           git init --bare "$RUNNER_TEMP/publish.git"
           cd "$RUNNER_TEMP/publish.git"
           url=https://github.com/tuta-amb/upweb.git
@@ -87,7 +91,7 @@ jobs:
           git diff --quiet "$BASE_SHA" "$CANDIDATE_SHA" -- .github/workflows .github/actions .github/scripts
           gh auth setup-git --hostname github.com
           git push "$url" "$CANDIDATE_SHA:refs/heads/main"
-          printf 'Merged upstream `%s` into main as `%s`. Both tested builds are in this run’s artifacts.\n' \
+          printf 'Merged upstream `%s` into main as `%s` after extension and viewer CI passed on that exact commit. The builds are in this run’s artifacts.\n' \
             "$UPSTREAM_SHA" "$CANDIDATE_SHA" >> "$GITHUB_STEP_SUMMARY"
 
   flag-review:
