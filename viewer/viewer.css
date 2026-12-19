@@ -247,3 +247,8 @@ header a:focus-visible, .token-button:focus-visible { outline-color: #78a9ff; }
 }
 
 #replay-note { min-block-size: 22px; margin: 0; padding: 2px 8px; background: var(--layer); color: var(--muted); font-size: 12px; }
+
+@media (max-width: 355px) {
+  header { flex-wrap: wrap; }
+  .token-button { font-size: 12px; }
+}
