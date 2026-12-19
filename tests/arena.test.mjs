@@ -127,8 +127,9 @@ test("channel suggestions prioritize owned private matches across pages and dedu
     assert.equal(searchParams.get("query"), "ecru arch");
     return Response.json({ data: [theirs, remoteOwned, mine, theirs] });
   });
-  const { items, ownedOnly } = await api.suggestChannels("ecru arch");
-  assert.equal(ownedOnly, false);
+  const { items, premiumSearchUnavailable } =
+    await api.suggestChannels("ecru arch");
+  assert.equal(premiumSearchUnavailable, false);
   assert.deepEqual(
     items.map(({ slug, owned }) => [slug, owned]),
     [
@@ -140,6 +141,38 @@ test("channel suggestions prioritize owned private matches across pages and dedu
   assert.equal(items[0].visibility, "private");
   await api.suggestChannels("");
   assert.equal(meURLs.length, 1);
+});
+
+test("owned-only suggestions skip site-wide search and exclude group and collaborator channels", async () => {
+  const mine = channel(7, "_-bs", "BS", own, "private");
+  const group = channel(8, "group-bs", "Group BS", other);
+  const collaborator = channel(9, "other-bs", "Collaborator BS", {
+    ...own,
+    id: 99,
+  });
+  let searches = 0;
+  const api = arena("fixture-token", async (url) => {
+    const { pathname } = new URL(url);
+    if (pathname.endsWith("/me")) return Response.json(own);
+    if (pathname.endsWith("/contents"))
+      return Response.json({ data: [mine, group, collaborator] });
+    assert.equal(pathname, "/v3/search");
+    searches++;
+    return Response.json({ data: [group, collaborator] });
+  });
+  const filtered = await api.suggestChannels("_-bs", { ownedOnly: true });
+  assert.deepEqual(
+    filtered.items.map(({ slug }) => slug),
+    ["_-bs"],
+  );
+  assert.equal(filtered.premiumSearchUnavailable, false);
+  assert.equal(searches, 0);
+  const all = await api.suggestChannels("bs", { ownedOnly: false });
+  assert.deepEqual(
+    all.items.map(({ slug }) => slug),
+    ["_-bs", "group-bs", "other-bs"],
+  );
+  assert.equal(searches, 1);
 });
 
 test("owned suggestions still work if site-wide search rejects a non-Premium account", async () => {
@@ -156,11 +189,11 @@ test("owned suggestions still work if site-wide search rejects a non-Premium acc
     return new Response(null, { status: 403 });
   });
   const suggestions = await api.suggestChannels("doc");
-  assert.equal(suggestions.ownedOnly, true);
+  assert.equal(suggestions.premiumSearchUnavailable, true);
   assert.equal(suggestions.items[0].slug, "documents");
   assert.deepEqual(await api.suggestChannels("no match"), {
     items: [],
-    ownedOnly: true,
+    premiumSearchUnavailable: true,
   });
   assert.equal(searches, 1);
 });

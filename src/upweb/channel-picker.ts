@@ -5,6 +5,7 @@ const DEBOUNCE_MS = 300;
 export function setupChannelPicker(
   channel: HTMLInputElement,
   token: HTMLInputElement,
+  owned: HTMLInputElement,
   list: HTMLElement,
   hint: HTMLElement,
   changed: () => void,
@@ -72,22 +73,28 @@ export function setupChannelPicker(
     if (!account || channel.disabled) return;
     const client = account;
     const query = channel.value.trim();
+    const ownedOnly = owned.checked;
     timer = window.setTimeout(async () => {
       const pending = new AbortController();
       request = pending;
       hint.textContent = "Searching Are.na…";
       try {
-        const { items, ownedOnly } = await client.suggestChannels(
-          query,
-          pending.signal,
-        );
+        const { items, premiumSearchUnavailable } =
+          await client.suggestChannels(query, {
+            signal: pending.signal,
+            ownedOnly,
+          });
         if (pending.signal.aborted) return;
         render(items);
         hint.textContent = ownedOnly
-          ? "Showing your channels. Site-wide search requires Are.na Premium."
-          : items.length
+          ? items.length
             ? ""
-            : "No matches. You can still enter a slug or ID.";
+            : "No owned channels match. You can still enter a slug or ID."
+          : premiumSearchUnavailable
+            ? "Showing your channels. Site-wide search requires Are.na Premium."
+            : items.length
+              ? ""
+              : "No matches. You can still enter a slug or ID.";
       } catch {
         if (!pending.signal.aborted)
           hint.textContent =
@@ -97,7 +104,13 @@ export function setupChannelPicker(
   }
 
   channel.addEventListener("focus", schedule);
-  channel.addEventListener("blur", close);
+  function closeOutsidePicker(event: FocusEvent) {
+    if (event.relatedTarget !== owned && event.relatedTarget !== channel)
+      close();
+  }
+  channel.addEventListener("blur", closeOutsidePicker);
+  owned.addEventListener("blur", closeOutsidePicker);
+  owned.addEventListener("change", schedule);
   channel.addEventListener("input", (event) => {
     changed();
     if (!(event as InputEvent).isComposing) schedule();

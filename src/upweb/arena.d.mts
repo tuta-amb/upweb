@@ -24,10 +24,10 @@ export type ChannelSuggestion = {
 export function arena(token: string): {
   suggestChannels(
     query: string,
-    signal?: AbortSignal,
+    options?: { signal?: AbortSignal; ownedOnly?: boolean },
   ): Promise<{
     items: ChannelSuggestion[];
-    ownedOnly: boolean;
+    premiumSearchUnavailable: boolean;
   }>;
   getChannel(
     slug: string,

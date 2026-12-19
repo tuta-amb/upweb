@@ -275,6 +275,8 @@ try {
   await picker.fill("arch");
   await picker.fill("archive");
   const options = control.getByRole("option");
+  const ownedOnly = control.getByRole("checkbox", { name: "Only my channels" });
+  assert.equal(await ownedOnly.isChecked(), false);
   await options.nth(1).waitFor();
   const lookups = await control.evaluate(() => window.testArenaCalls);
   assert.deepEqual(
@@ -290,6 +292,34 @@ try {
     path: resolve(files, "channel-suggestions.png"),
     fullPage: true,
   });
+  await ownedOnly.check();
+  await options.first().waitFor();
+  assert.equal(await options.count(), 1);
+  assert.match(await options.first().innerText(), /Private archive.*Yours/s);
+  assert.equal(await picker.inputValue(), "archive");
+  assert.equal(
+    await control.evaluate(
+      () =>
+        window.testArenaCalls.filter(
+          ({ pathname }) => pathname === "/v3/search",
+        ).length,
+    ),
+    1,
+  );
+  await control.screenshot({
+    path: resolve(files, "channel-owned-only.png"),
+    fullPage: true,
+  });
+  const reopened = await ctx.newPage();
+  await reopened.goto(control.url());
+  await reopened.locator("#cover").waitFor();
+  assert.equal(await reopened.locator("#ownedChannels").isChecked(), true);
+  assert.equal(await reopened.locator("#token").inputValue(), "");
+  await reopened.close();
+  await ownedOnly.uncheck();
+  await options.nth(1).waitFor();
+  await picker.focus();
+  await options.nth(1).waitFor();
   await picker.press("ArrowDown");
   await picker.press("Enter");
   assert.equal(await picker.inputValue(), "_-bs");
