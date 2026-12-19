@@ -19,7 +19,7 @@ const FLAG = "upwebViewerBackup";
 let lastMirrored: string | undefined;
 const viewerOrigin = new URL(REPLAY).origin;
 
-function viewerPage(url?: string) {
+export function viewerPage(url?: string) {
   if (!url) return false;
   const parsed = new URL(url);
   return parsed.origin === viewerOrigin && parsed.pathname === "/";
@@ -57,7 +57,10 @@ function waitForViewer(id: number) {
   });
 }
 
-async function onViewer(action: ViewerAction, data = "", open = true) {
+export async function withViewer<T>(
+  run: (tabId: number) => Promise<T>,
+  open: boolean,
+) {
   const viewers: { id?: number; url?: string; incognito?: boolean }[] =
     await chrome.tabs.query({ url: `${viewerOrigin}/*`, status: "complete" });
   let id = viewers.find((tab) => !tab.incognito && viewerPage(tab.url))?.id;
@@ -74,6 +77,23 @@ async function onViewer(action: ViewerAction, data = "", open = true) {
       temporary = id = tabId;
       await waitForViewer(tabId);
     }
+    return await run(id);
+  } finally {
+    if (temporary !== undefined) {
+      const tab = await chrome.tabs.get(temporary).catch(() => null);
+      if (
+        tab &&
+        !tab.active &&
+        (!tab.pendingUrl || tab.pendingUrl === REPLAY) &&
+        (tab.url === "about:blank" || tab.url === REPLAY)
+      )
+        await chrome.tabs.remove(temporary).catch(() => {});
+    }
+  }
+}
+
+async function onViewer(action: ViewerAction, data = "", open = true) {
+  return withViewer(async (id) => {
     // The isolated world can access this site's storage without giving its
     // scripts a message bridge to the extension or changing the hosted viewer.
     const [injected] = await chrome.scripting.executeScript({
@@ -102,18 +122,7 @@ async function onViewer(action: ViewerAction, data = "", open = true) {
     if (injected?.result === undefined)
       throw new Error("Could not reach rwp-na settings storage.");
     return injected.result as string | null;
-  } finally {
-    if (temporary !== undefined) {
-      const tab = await chrome.tabs.get(temporary).catch(() => null);
-      if (
-        tab &&
-        !tab.active &&
-        (!tab.pendingUrl || tab.pendingUrl === REPLAY) &&
-        (tab.url === "about:blank" || tab.url === REPLAY)
-      )
-        await chrome.tabs.remove(temporary).catch(() => {});
-    }
-  }
+  }, open);
 }
 
 async function run(action: Action): Promise<Result> {

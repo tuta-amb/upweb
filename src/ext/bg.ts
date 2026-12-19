@@ -1,4 +1,5 @@
 import { BrowserRecorder } from "./browser-recorder";
+import { setupAreNaSignIn } from "../upweb/auth-worker";
 import { setupViewerBackup } from "../upweb/backup-worker";
 
 import { CollectionLoader } from "@webrecorder/wabac/swlib";
@@ -405,6 +406,7 @@ async function disableCSPForTab(tabId: string) {
 // ===========================================================================
 chrome.runtime.onInstalled.addListener(main);
 setupViewerBackup();
+setupAreNaSignIn();
 
 if (self.importScripts) {
   self.importScripts("sw.js");

@@ -289,6 +289,7 @@ bind("finish", async () => {
   $("record").hidden = true;
   $("results").hidden = false;
   await pack();
+  void refreshAreNa(true);
 });
 
 async function pack() {
@@ -343,10 +344,11 @@ async function confirmUpload() {
     throw new Error(
       "The last create request did not confirm a block ID. Check the destination channel before trying a new capture.",
     );
-  const token = input("token").value.trim();
+  const token = await arenaSession(true);
   const slug = input("channel").value.trim();
   const silent = input("silent").checked;
-  if (!token) throw new Error("Enter an Are.na token with WRITE access.");
+  if (!token)
+    throw new Error("Sign in to Are.na from the upload section first.");
   if (!isChannelRef(slug))
     throw new Error("Enter an Are.na channel slug or ID.");
   const account = arena(token);
@@ -358,9 +360,6 @@ async function confirmUpload() {
     upwebStyles: input("styles").checked,
   };
   await chrome.storage.local.set(prefs);
-  if (input("remember").checked)
-    await chrome.storage.local.set({ upwebToken: token });
-  else await chrome.storage.local.remove("upwebToken");
   if (blockID) {
     await finishUpload(account, blockID);
     return;
@@ -506,6 +505,35 @@ async function finishUpload(account: ReturnType<typeof arena>, id: number) {
   link.textContent = "Open block";
   $("state").append(" ", link);
 }
+async function arenaSession(readSaved = false) {
+  const result = await chrome.runtime.sendMessage({
+    upwebAuth: readSaved ? "read-saved" : "read",
+  });
+  if (result?.error) throw new Error(result.error);
+  return (result?.token ?? "") as string;
+}
+
+async function refreshAreNa(readSaved = false) {
+  try {
+    const token = await arenaSession(readSaved);
+    $("arenaAuthState").textContent = token
+      ? "Signed in to Are.na."
+      : "Not signed in.";
+    $("arenaSignIn").hidden = !!token;
+  } catch (error) {
+    $("arenaAuthState").textContent = (error as Error).message;
+    $("arenaSignIn").hidden = false;
+  }
+}
+bind("arenaSignIn", async () => {
+  const result = await chrome.runtime.sendMessage({ upwebAuth: "sign-in" });
+  if (result?.error) throw new Error(result.error);
+  status("Finish signing in on the viewer tab, then return here.");
+});
+window.addEventListener("focus", () => {
+  if (!$("results").hidden) void refreshAreNa();
+});
+
 function resetDestinationReview() {
   if (!reviewed || blockID || createUncertain) return;
   reviewed = undefined;
@@ -514,7 +542,7 @@ function resetDestinationReview() {
 }
 const closeChannelPicker = setupChannelPicker(
   input("channel"),
-  input("token"),
+  () => arenaSession(true),
   input("ownedChannels"),
   $("channelOptions"),
   $("channelHint"),
@@ -528,12 +556,7 @@ input("ownedChannels").addEventListener("change", () => {
 });
 bind("upload", async () => {
   closeChannelPicker();
-  const fields = [
-    input("channel"),
-    input("token"),
-    input("silent"),
-    input("ownedChannels"),
-  ];
+  const fields = [input("channel"), input("silent"), input("ownedChannels")];
   for (const field of fields) field.disabled = true;
   try {
     await confirmUpload();
@@ -607,7 +630,6 @@ async function loadPrefs(includeDestination: boolean) {
   const prefs = await chrome.storage.local.get({
     ...BACKUP_DEFAULTS,
     upwebChannel: "",
-    upwebToken: "",
   });
   input("ownedChannels").checked = prefs.upwebOwnedChannels;
   input("cap").value = String(prefs.upwebCap / 1e6);
@@ -615,8 +637,6 @@ async function loadPrefs(includeDestination: boolean) {
   input("silent").checked = prefs.upwebSilent;
   if (includeDestination) {
     input("channel").value = prefs.upwebChannel;
-    input("token").value = prefs.upwebToken;
-    input("remember").checked = !!prefs.upwebToken;
   }
 }
 
