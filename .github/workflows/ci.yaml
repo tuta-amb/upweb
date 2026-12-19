@@ -11,6 +11,10 @@ on:
         description: Test the upstream sync candidate bundle from this run
         type: string
         default: ""
+      candidate_artifact:
+        description: Bundle artifact from the calling workflow
+        type: string
+        default: upstream-sync-candidate
     outputs:
       tested_sha:
         description: Exact revision that passed extension and viewer checks
@@ -35,11 +39,11 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: ${{ (inputs.candidate_sha != '' || github.event_name == 'push') && '0' || '1' }}
-      - name: Download proposed upstream merge
+      - name: Download proposed merge
         if: inputs.candidate_sha != ''
         uses: actions/download-artifact@v4
         with:
-          name: upstream-sync-candidate
+          name: ${{ inputs.candidate_artifact }}
           path: ${{ runner.temp }}/upstream-sync
       - name: Check out the exact merge candidate
         if: inputs.candidate_sha != ''
@@ -78,6 +82,7 @@ jobs:
           yarn lint
           yarn test:upweb
           bash .github/scripts/test-upstream-sync.sh
+          node --test .github/scripts/test-replaywebpage-bump.mjs
       - name: Download Ruffle assets
         env:
           GH_TOKEN: ${{ github.token }}
@@ -125,62 +130,9 @@ jobs:
       github.repository == 'tuta-amb/upweb' && github.event_name == 'push' &&
       github.ref == 'refs/heads/main' && inputs.candidate_sha == '' &&
       needs.build.outputs.viewer_changed == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
     permissions: {}
-    concurrency:
-      group: upweb-cloudflare-pages-production
-      cancel-in-progress: false
-    steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: rwp-na-viewer
-          path: dist/viewer/
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: rwp-na-replay-host
-          path: dist/viewer-replay-host/
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: '24.x'
-      - name: Install Wrangler
-        run: npm install --prefix "$RUNNER_TEMP/wrangler" --no-audit --no-fund wrangler@4.176.0
-      - name: Deploy replay host and viewer to production
-        shell: bash
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          WRANGLER_SEND_METRICS: 'false'
-        run: |
-          # A slower, older build must not overwrite a newer main revision.
-          main=$(git ls-remote --exit-code "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" refs/heads/main)
-          if [[ "${main%%$'\t'*}" != "$GITHUB_SHA" ]]; then
-            echo 'Skipped Pages deploy: main has advanced.' >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          : "${CLOUDFLARE_API_TOKEN:?Set the CLOUDFLARE_API_TOKEN repository secret}"
-          : "${CLOUDFLARE_ACCOUNT_ID:?Set the CLOUDFLARE_ACCOUNT_ID repository variable}"
-          test -s dist/viewer/index.html
-          test -s dist/viewer/app.js
-          test -s dist/viewer-replay-host/index.html
-          test -s dist/viewer-replay-host/bridge.js
-
-          # Confirm both targets before touching either site; never publish a preview by mistake.
-          node --input-type=module <<'JS'
-          const { CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: token } = process.env;
-          for (const project of ['stag-sandbox-rwp-na', 'stag-rwp-na']) {
-            const url = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/pages/projects/${project}`;
-            const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
-            if (!response.ok) throw new Error(`Cannot check Pages project ${project} (HTTP ${response.status}).`);
-            const { success, result } = await response.json();
-            if (!success || result?.production_branch !== 'main') {
-              throw new Error(`Pages project ${project} does not report main as its production branch.`);
-            }
-          }
-          JS
-
-          wrangler="$RUNNER_TEMP/wrangler/node_modules/.bin/wrangler"
-          "$wrangler" pages deploy dist/viewer-replay-host --project-name=stag-sandbox-rwp-na \
-            --branch=main --commit-hash="$GITHUB_SHA" --commit-dirty=false
-          "$wrangler" pages deploy dist/viewer --project-name=stag-rwp-na \
-            --branch=main --commit-hash="$GITHUB_SHA" --commit-dirty=false
+    uses: ./.github/workflows/deploy-pages.yaml
+    with:
+      revision: ${{ github.sha }}
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

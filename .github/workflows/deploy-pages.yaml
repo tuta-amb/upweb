@@ -1,0 +1,131 @@
+name: Deploy tested Upweb viewer
+
+on:
+  workflow_call:
+    inputs:
+      revision:
+        description: Exact commit that produced this run's artifacts
+        required: true
+        type: string
+      verify_replay_assets:
+        description: Require this revision and verify its served ReplayWeb.page assets
+        type: boolean
+        default: false
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        required: true
+
+permissions: {}
+
+jobs:
+  deploy:
+    name: Publish both production sites
+    if: github.repository == 'tuta-amb/upweb' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {}
+    concurrency:
+      group: upweb-cloudflare-pages-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: rwp-na-viewer
+          path: dist/viewer/
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: rwp-na-replay-host
+          path: dist/viewer-replay-host/
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24.x'
+      - name: Install Wrangler
+        run: npm install --prefix "$RUNNER_TEMP/wrangler" --no-audit --no-fund wrangler@4.176.0
+      - name: Deploy replay host and viewer to production
+        id: publish
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+          TESTED_SHA: ${{ inputs.revision }}
+          REQUIRE_CURRENT: ${{ inputs.verify_replay_assets }}
+        run: |
+          # A slower, older build must not overwrite a newer main revision.
+          [[ "$TESTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          main=$(git ls-remote --exit-code "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" refs/heads/main)
+          if [[ "${main%%$'\t'*}" != "$TESTED_SHA" ]]; then
+            echo 'Skipped Pages deploy: main has advanced.' >> "$GITHUB_STEP_SUMMARY"
+            if [[ "$REQUIRE_CURRENT" == true ]]; then exit 1; fi
+            exit 0
+          fi
+          : "${CLOUDFLARE_API_TOKEN:?Set the CLOUDFLARE_API_TOKEN repository secret}"
+          : "${CLOUDFLARE_ACCOUNT_ID:?Set the CLOUDFLARE_ACCOUNT_ID repository variable}"
+          test -s dist/viewer/index.html
+          test -s dist/viewer/app.js
+          test -s dist/viewer-replay-host/index.html
+          test -s dist/viewer-replay-host/bridge.js
+          if [[ "$REQUIRE_CURRENT" == true ]]; then
+            test -s dist/viewer/isolated-replay/ui.js
+            test -s dist/viewer/isolated-replay/wabac.js
+            test -s dist/viewer-replay-host/player/ui.js
+            test -s dist/viewer-replay-host/player/sw.js
+          fi
+
+          # Confirm both targets before touching either site; never publish a preview by mistake.
+          node --input-type=module <<'JS'
+          const { CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: token } = process.env;
+          for (const project of ['stag-sandbox-rwp-na', 'stag-rwp-na']) {
+            const url = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/pages/projects/${project}`;
+            const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+            if (!response.ok) throw new Error(`Cannot check Pages project ${project} (HTTP ${response.status}).`);
+            const { success, result } = await response.json();
+            if (!success || result?.production_branch !== 'main') {
+              throw new Error(`Pages project ${project} does not report main as its production branch.`);
+            }
+          }
+          JS
+
+          wrangler="$RUNNER_TEMP/wrangler/node_modules/.bin/wrangler"
+          "$wrangler" pages deploy dist/viewer-replay-host --project-name=stag-sandbox-rwp-na \
+            --branch=main --commit-hash="$TESTED_SHA" --commit-dirty=false
+          "$wrangler" pages deploy dist/viewer --project-name=stag-rwp-na \
+            --branch=main --commit-hash="$TESTED_SHA" --commit-dirty=false
+          printf 'deployed=true\n' >> "$GITHUB_OUTPUT"
+      - name: Verify live ReplayWeb.page assets on both sites
+        if: inputs.verify_replay_assets && steps.publish.outputs.deployed == 'true'
+        env:
+          TESTED_SHA: ${{ inputs.revision }}
+        run: |
+          node --input-type=module <<'JS'
+          import { readFile } from 'node:fs/promises';
+          import { setTimeout } from 'node:timers/promises';
+          const targets = [
+            ['https://rwp-na.stag.lol/isolated-replay/ui.js', 'dist/viewer/isolated-replay/ui.js'],
+            ['https://rwp-na.stag.lol/isolated-replay/wabac.js', 'dist/viewer/isolated-replay/wabac.js'],
+            ['https://sandbox-rwp-na.stag.lol/player/ui.js', 'dist/viewer-replay-host/player/ui.js'],
+            ['https://sandbox-rwp-na.stag.lol/player/sw.js', 'dist/viewer-replay-host/player/sw.js'],
+          ];
+          await Promise.all(targets.map(async ([address, path]) => {
+            const expected = await readFile(path);
+            const url = new URL(address);
+            url.searchParams.set('upweb-verify', process.env.TESTED_SHA);
+            for (let attempt = 0; attempt < 8; attempt++) {
+              try {
+                const res = await fetch(url, {
+                  headers: { 'Cache-Control': 'no-cache' },
+                  redirect: 'error',
+                  signal: AbortSignal.timeout(10000),
+                });
+                if (res.ok && expected.equals(Buffer.from(await res.arrayBuffer()))) {
+                  console.log(`Verified ${address}`);
+                  return;
+                }
+              } catch {
+                // Pages/domain propagation may temporarily return a network error.
+              }
+              if (attempt < 7) await setTimeout(5000);
+            }
+            throw new Error(`Could not verify the tested asset at ${address}`);
+          }));
+          JS

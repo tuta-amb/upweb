@@ -1,0 +1,191 @@
+name: Promote ReplayWeb.page updates
+
+on:
+  schedule:
+    - cron: '41 11 * * *'
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Limit this run to a specific Dependabot PR, or leave at zero
+        type: number
+        default: 0
+      retry_version:
+        description: Verify and redeploy this exact pin already on main without merging
+        type: string
+        default: ''
+
+permissions: {}
+concurrency:
+  group: replaywebpage-promotion
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.repository == 'tuta-amb/upweb' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      kind: ${{ steps.prepare.outputs.kind }}
+      pr: ${{ steps.prepare.outputs.pr }}
+      base: ${{ steps.prepare.outputs.base }}
+      head: ${{ steps.prepare.outputs.head }}
+      revision: ${{ steps.prepare.outputs.revision }}
+      version: ${{ steps.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Gate and prepare the candidate
+        id: prepare
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_PR: ${{ inputs.pr_number || '0' }}
+          RETRY_VERSION: ${{ inputs.retry_version }}
+        run: |
+          url=https://github.com/tuta-amb/upweb.git
+          [[ "$REQUESTED_PR" =~ ^(0|[1-9][0-9]*)$ ]]
+          git fetch --no-tags "$url" refs/heads/main
+          base=$(git rev-parse FETCH_HEAD)
+          if [[ -n "$RETRY_VERSION" ]]; then
+            [[ "$REQUESTED_PR" == 0 && "$base" == "$GITHUB_SHA" ]]
+            [[ "$RETRY_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+            [[ "$(node -p 'require("./package.json").dependencies.replaywebpage')" == "$RETRY_VERSION" ]]
+            printf 'kind=retry\nrevision=%s\nversion=%s\n' "$base" "$RETRY_VERSION" >> "$GITHUB_OUTPUT"
+            printf 'Re-test and redeploy ReplayWeb.page %s at `%s`. No merge.\n' "$RETRY_VERSION" "$base" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          filter='.user.login == "dependabot[bot]" and .user.id == 49699333 and
+            .user.type == "Bot" and .base.ref == "main" and .state == "open" and
+            .draft == false and .head.repo.full_name == "tuta-amb/upweb" and
+            (.head.ref | startswith("dependabot/npm_and_yarn/replaywebpage-"))'
+          if [[ "$REQUESTED_PR" != 0 ]]; then
+            pr=$(gh api "repos/tuta-amb/upweb/pulls/$REQUESTED_PR" | jq -ce "select($filter)")
+          else
+            list=$(gh api --paginate --slurp 'repos/tuta-amb/upweb/pulls?state=open&base=main&per_page=100' |
+              jq -c "[.[][] | select($filter)]")
+            count=$(jq length <<< "$list")
+            if [[ "$count" == 0 ]]; then
+              echo 'No open ReplayWeb.page Dependabot PR.' >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            if [[ "$count" != 1 ]]; then
+              echo 'More than one ReplayWeb.page PR is open. Left for review.' >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
+            pr=$(jq -c '.[0]' <<< "$list")
+          fi
+          number=$(jq -er '.number' <<< "$pr")
+          head=$(jq -er '.head.sha' <<< "$pr")
+          branch=$(jq -er '.head.ref' <<< "$pr")
+          expected=${branch#dependabot/npm_and_yarn/replaywebpage-}
+          [[ "$number" =~ ^[1-9][0-9]*$ && "$head" =~ ^[0-9a-f]{40}$ ]]
+          printf 'Checking PR #%s against `%s`.\n' "$number" "$base" >> "$GITHUB_STEP_SUMMARY"
+          gh api --paginate --slurp "repos/tuta-amb/upweb/pulls/$number/commits?per_page=100" |
+            jq -e --arg head "$head" '[.[][]] | (length > 0 and length < 250) and
+              .[-1].sha == $head and all(.[]; .author.id == 49699333 and .commit.verification.verified == true)' > "$RUNNER_TEMP/bot-verified.json"
+          git fetch --no-tags "$url" "refs/pull/$number/head"
+          [[ "$(git rev-parse FETCH_HEAD)" == "$head" ]]
+          trusted_check=$RUNNER_TEMP/check-replaywebpage-bump.mjs
+          cp .github/scripts/check-replaywebpage-bump.mjs "$trusted_check"
+          git switch --detach "$base"
+          git -c user.name=tuta-amb -c user.email=146651411+tuta-amb@users.noreply.github.com \
+            merge --no-ff --no-edit -m 'Merge the tested ReplayWeb.page dependency bump' \
+            -m 'Co-authored-by: Instinct <o.o@mail.instinct.com>' "$head"
+          revision=$(git rev-parse HEAD)
+          [[ "$(git show -s --format=%P "$revision")" == "$base $head" ]]
+          fork=$(git merge-base "$base" "$head")
+          node "$trusted_check" "$fork" "$head" "$expected"
+          version=$(node "$trusted_check" "$base" "$revision" "$expected")
+          git branch sync-candidate "$revision"
+          git bundle create "$RUNNER_TEMP/candidate.bundle" refs/heads/sync-candidate "^$base"
+          printf 'kind=merge\npr=%s\nbase=%s\nhead=%s\nrevision=%s\nversion=%s\n' \
+            "$number" "$base" "$head" "$revision" "$version" >> "$GITHUB_OUTPUT"
+          printf 'ReplayWeb.page %s candidate: `%s`.\n' "$version" "$revision" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: steps.prepare.outputs.kind == 'merge'
+        with:
+          name: replaywebpage-candidate
+          path: ${{ runner.temp }}/candidate.bundle
+          if-no-files-found: error
+          retention-days: 7
+
+  validate:
+    name: Test the exact ReplayWeb.page revision
+    needs: prepare
+    if: needs.prepare.outputs.kind != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yaml
+    with:
+      candidate_artifact: replaywebpage-candidate
+      candidate_sha: ${{ needs.prepare.outputs.kind == 'merge' && needs.prepare.outputs.revision || '' }}
+
+  promote:
+    name: Publish only the tested revision
+    needs: [prepare, validate]
+    permissions:
+      contents: write
+      pull-requests: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        if: needs.prepare.outputs.kind == 'merge'
+        with:
+          name: replaywebpage-candidate
+          path: ${{ runner.temp }}/replay-candidate
+      - name: Confirm the exact tested commit and promote
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KIND: ${{ needs.prepare.outputs.kind }}
+          NUMBER: ${{ needs.prepare.outputs.pr }}
+          BASE: ${{ needs.prepare.outputs.base }}
+          HEAD: ${{ needs.prepare.outputs.head }}
+          REVISION: ${{ needs.prepare.outputs.revision }}
+          TESTED: ${{ needs.validate.outputs.tested_sha }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          [[ "$REVISION" =~ ^[0-9a-f]{40}$ && "$TESTED" == "$REVISION" ]]
+          if [[ "$KIND" == retry ]]; then
+            exit 0
+          fi
+          [[ "$KIND" == merge && "$NUMBER" =~ ^[1-9][0-9]*$ &&
+            "$BASE" =~ ^[0-9a-f]{40}$ && "$HEAD" =~ ^[0-9a-f]{40}$ ]]
+          gh api "repos/tuta-amb/upweb/pulls/$NUMBER" |
+            jq -e --arg head "$HEAD" '.state == "open" and .draft == false and
+              .user.id == 49699333 and .base.ref == "main" and
+              .head.repo.full_name == "tuta-amb/upweb" and .head.sha == $head' > "$RUNNER_TEMP/pr-current.json"
+          url=https://github.com/tuta-amb/upweb.git
+          git init --bare "$RUNNER_TEMP/replay-publish.git"
+          cd "$RUNNER_TEMP/replay-publish.git"
+          git fetch --no-tags "$url" refs/heads/main
+          if [[ "$(git rev-parse FETCH_HEAD)" != "$BASE" ]]; then
+            echo 'main advanced while tests ran. Nothing was merged; test a new candidate.' >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          git fetch "$RUNNER_TEMP/replay-candidate/candidate.bundle" refs/heads/sync-candidate
+          [[ "$(git rev-parse FETCH_HEAD)" == "$REVISION" ]]
+          [[ "$(git show -s --format=%P "$REVISION")" == "$BASE $HEAD" ]]
+          [[ "$(git diff --no-renames --name-status "$BASE" "$REVISION")" == $'M\tpackage.json\nM\tyarn.lock' ]]
+          gh auth setup-git --hostname github.com
+          git push "$url" "$REVISION:refs/heads/main"
+          printf 'Merged ReplayWeb.page %s from PR #%s as `%s`; Pages verification follows.\n' \
+            "$VERSION" "$NUMBER" "$REVISION" >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    name: Deploy and verify ReplayWeb.page
+    needs: [prepare, promote]
+    permissions: {}
+    uses: ./.github/workflows/deploy-pages.yaml
+    with:
+      revision: ${{ needs.prepare.outputs.revision }}
+      verify_replay_assets: true
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
