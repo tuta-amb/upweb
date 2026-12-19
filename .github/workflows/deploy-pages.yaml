@@ -92,42 +92,60 @@ jobs:
           "$wrangler" pages deploy dist/viewer --project-name=stag-rwp-na \
             --branch=main --commit-hash="$TESTED_SHA" --commit-dirty=false
           printf 'deployed=true\n' >> "$GITHUB_OUTPUT"
-      - name: Verify live ReplayWeb.page assets on both sites
+      - name: Verify both production Pages deployments
         if: inputs.verify_replay_assets && steps.publish.outputs.deployed == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          TESTED_SHA: ${{ inputs.revision }}
         run: |
           node --input-type=module <<'JS'
           import { readFile } from 'node:fs/promises';
           import { setTimeout } from 'node:timers/promises';
-          const targets = [
-            ['https://rwp-na.stag.lol/isolated-replay/ui.js', 'dist/viewer/isolated-replay/ui.js'],
-            ['https://rwp-na.stag.lol/isolated-replay/wabac.js', 'dist/viewer/isolated-replay/wabac.js'],
-            ['https://sandbox-rwp-na.stag.lol/player/ui.js', 'dist/viewer-replay-host/player/ui.js'],
-            ['https://sandbox-rwp-na.stag.lol/player/sw.js', 'dist/viewer-replay-host/player/sw.js'],
+          const { CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: token, TESTED_SHA: revision } = process.env;
+          const sites = [
+            ['stag-rwp-na', 'rwp-na.stag.lol', 'dist/viewer', ['isolated-replay/ui.js', 'isolated-replay/wabac.js']],
+            ['stag-sandbox-rwp-na', 'sandbox-rwp-na.stag.lol', 'dist/viewer-replay-host', ['player/ui.js', 'player/sw.js']],
           ];
-          await Promise.all(targets.map(async ([address, path]) => {
-            const expected = await readFile(path);
-            // The public routes are cached for 300 seconds. Verify the ordinary
-            // client URL after allowing at least that long for propagation.
-            const deadline = Date.now() + 360_000;
-            let result;
+          const options = () => ({ redirect: 'error', signal: AbortSignal.timeout(10000) });
+          async function verify(project, domain, directory, assets) {
+            const api = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/pages/projects/${project}`;
+            const res = await fetch(api, { ...options(), headers: { Authorization: `Bearer ${token}` } });
+            if (!res.ok) throw new Error(`Cannot read ${project} production state (HTTP ${res.status}).`);
+            const { success, result } = await res.json();
+            const deploy = result?.canonical_deployment;
+            if (!success || result.production_branch !== 'main' || !result.domains?.includes(domain) ||
+                deploy?.environment !== 'production' || deploy.latest_stage?.status !== 'success' ||
+                deploy.deployment_trigger?.metadata?.branch !== 'main' ||
+                deploy.deployment_trigger.metadata.commit_hash !== revision) {
+              throw new Error(`Cloudflare has not confirmed ${domain} on tested production revision ${revision}.`);
+            }
+            // Verify the production deployment URL so a runner's custom-domain
+            // cache or access policy cannot be mistaken for a failed deployment.
+            // Do not send the API token to this public URL.
+            const link = new URL(deploy.url);
+            if (link.protocol !== 'https:' || link.username || link.password || link.port ||
+                !link.hostname.endsWith(`.${project}.pages.dev`)) {
+              throw new Error(`Cloudflare returned an unexpected deployment address for ${project}.`);
+            }
+            await Promise.all(assets.map(async (asset) => {
+              const response = await fetch(new URL(`/${asset}`, link), options());
+              if (!response.ok || !(await readFile(`${directory}/${asset}`)).equals(Buffer.from(await response.arrayBuffer()))) {
+                throw new Error(`Production deployment asset did not match ${project}/${asset} (HTTP ${response.status}).`);
+              }
+            }));
+            console.log(`Verified two ReplayWeb.page assets for ${domain} on ${link.origin} (${revision})`);
+          }
+          await Promise.all(sites.map(async (site) => {
+            const deadline = Date.now() + 90_000;
             while (true) {
               try {
-                const res = await fetch(address, {
-                  headers: { 'Cache-Control': 'no-cache' },
-                  redirect: 'error',
-                  signal: AbortSignal.timeout(10000),
-                });
-                if (res.ok && expected.equals(Buffer.from(await res.arrayBuffer()))) {
-                  console.log(`Verified ${address}`);
-                  return;
-                }
-                result = res.ok ? 'different bytes' : `HTTP ${res.status}`;
+                await verify(...site);
+                return;
               } catch (error) {
-                result = error.message;
+                if (Date.now() >= deadline) throw error;
+                await setTimeout(5000);
               }
-              if (Date.now() >= deadline) break;
-              await setTimeout(10000);
             }
-            throw new Error(`Could not verify the tested asset at ${address}: ${result}`);
           }));
           JS
