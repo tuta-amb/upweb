@@ -43,7 +43,7 @@ if ! git -c core.hooksPath=/dev/null merge --no-ff --no-commit "$upstream"; then
 fi
 
 # Do not auto-land workflow or workflow-helper changes from upstream.
-if ! git diff --cached --quiet -- .github/workflows .github/actions .github/scripts; then
+if ! git diff --cached --quiet -- .github/workflows .github/actions .github/scripts .github/dependabot.yml; then
   git merge --abort
   block 'The merge would change GitHub workflow or helper files.'
   exit 0
