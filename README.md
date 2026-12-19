@@ -44,9 +44,17 @@ An HTTP range is `bytes=start-(start+length-1)`. The PDF contains a named `archi
 bun viewer/build.mjs
 ```
 
-Serve `dist/viewer/` as static files over HTTPS at `rwp-na.stag.lol` (localhost also works for testing). Bun is only needed to build. Preserve the `replay/` directory and serve `.js` files with a JavaScript MIME type so ReplayWeb.page can register its service worker. Keep the viewer on a dedicated origin with no unrelated apps, tokens, or authenticated cookies. No application server, token, CORS proxy, or SPA rewrite is required. Replay only works with public Are.na blocks, and links in captured pages may open external sites.
+Serve `dist/viewer/` over HTTPS at `rwp-na.stag.lol` (localhost also works for testing). Bun is only needed to build. Preserve the `isolated-replay/` directory and serve `.js` files with a JavaScript MIME type so ReplayWeb.page can register its service worker. Replace the old deployment, including removing its original `replay/` directory. Keep the viewer on a dedicated origin with no unrelated apps or injected scripts. No application server or SPA rewrite is required.
 
-The browser fetches the Are.na block, asks for the exact WACZ byte range from `attachment.url`, and opens those bytes locally in ReplayWeb.page. If `attachments.are.na` returns `200` instead of `206`, the browser reads through the WACZ's end, cancels the remaining stream, and keeps only the archive. The PDF prefix must still be transferred in this case. Replay fills the viewport below the viewer toolbar, which shows the WACZ and original PDF sizes. After the archive loads, **Download archive (.wacz)** saves the same local bytes as a standalone file without another PDF request.
+- Open public blocks by Are.na URL or numeric ID. To open private blocks, choose **Set Are.na token** and use a read-only token for an account that can see them. The token stays in the current tab's memory, resets on reload, and goes only to `https://api.are.na`, never to the CDN, replay host, or an URL. For private files, the viewer uses the attachment URL returned by the authenticated API and skips the public S3 mirror. Replay depends on that URL being readable by the browser.
+- **Search** and **Channel** both use [Are.na v3 search](https://www.are.na/developers/explore/search) with the upweb PDF metadata filter. Search needs an Are.na Premium account and token. Channels accept a URL, slug, or ID and limit search to that channel's numeric ID. The same search terms, scope, sorting, and pagination are available in both views. The API does not support the channel owner's manual sort order in search.
+- **Download archive (.wacz)** saves the exact archive byte slice. If `attachments.are.na` returns `200` instead of `206`, the browser reads through the WACZ's end and cancels the remaining stream. The PDF prefix must still be transferred in this case.
+
+### Full replay on a separate origin
+
+The standalone viewer opens an opaque-origin HTML preview, where captured styles, images, and scripts may not load. This prevents a recorded page from running with access to the viewer origin. For full replay, serve **`dist/viewer-replay-host/` at the root of a separate HTTPS origin** that contains no private applications, credentials, or cookies. Do not mount it under a path on the viewer's origin. Set the `upweb-replay-host` meta tag in the viewer's `index.html` to the separate origin's root URL. The viewer sends only the already-fetched WACZ bytes and captured page URL directly to that frame, not the token. Links inside captured pages may open external sites.
+
+If you set CSP or framing headers, allow the viewer to frame this separate host (for example, with `Content-Security-Policy: frame-ancestors https://rwp-na.stag.lol` on the host); a blanket `X-Frame-Options: SAMEORIGIN` on the separate replay origin prevents playback. The main viewer and replay host artifacts are separate on purpose.
 
 ### Optional S3 range path
 
@@ -66,13 +74,14 @@ bun viewer/build.mjs
 node tests/viewer-browser.mjs
 FIXTURE_CDN=range node tests/viewer-browser.mjs
 FIXTURE_CDN=failed-mirror node tests/viewer-browser.mjs
+FIXTURE_CDN=split node tests/viewer-browser.mjs
 qpdf --check "$UPWEB_OUTPUT/embedded.pdf"
 ```
 
-The browser test runs the real extension against a local test site and saves the cover, PDF, WACZ and byte-range manifest. The static viewer test uses that PDF as a fixture Are.na attachment. It checks byte-exact standalone downloads and full-page ReplayWeb.page rendering with the exact S3 range, direct CDN `200`, and CDN fallback after S3 fails. The tests do not upload or write any real Are.na block.
+The browser test runs the real extension against a local test site and saves the cover, PDF, WACZ and byte-range manifest. The static viewer test uses that PDF as a fixture Are.na attachment. It checks byte-exact downloads through the direct CDN and optional S3 mount, authenticated search and private channel fixtures, opaque preview isolation, and captured CSS and JavaScript replay on a separate origin. The tests do not use a real Are.na token or upload any real block.
 
 ## Upstream updates
 
-[Sync upstream ArchiveWeb.page](https://github.com/tuta-amb/upweb/actions/workflows/upstream-sync.yaml) checks upstream `main` daily at 8:17 a.m. Eastern and can also be run manually. If there is nothing new, it stops without building. Otherwise it prepares a merge and runs the same extension and viewer CI before pushing the exact tested commit to `main`. The sync run contains both build ZIPs; it does not deploy the viewer. A clean sync never force-pushes or overwrites changes pushed during testing.
+[Sync upstream ArchiveWeb.page](https://github.com/tuta-amb/upweb/actions/workflows/upstream-sync.yaml) checks upstream `main` daily at 8:17 a.m. Eastern and can also be run manually. If there is nothing new, it stops without building. Otherwise it prepares a merge and runs the same extension and viewer CI before pushing the exact tested commit to `main`. The sync run contains the extension, viewer, and separate replay host ZIPs; it does not deploy the viewer. A clean sync never force-pushes or overwrites changes pushed during testing.
 
 A conflict, a workflow/helper change, or a failed check leaves `main` alone and opens a review issue for that upstream commit. The issue links to the run summary and gives the Git steps to reproduce it. Resolve it on a separate branch and open a PR into `main`.
