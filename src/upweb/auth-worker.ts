@@ -4,12 +4,12 @@ import { viewerPage, withViewer } from "./backup-worker";
 type Result = { token?: string; error?: string };
 const origin = new URL(REPLAY).origin;
 
-async function readSession(tabId: number) {
+async function callSession(tabId: number, rejected = "") {
   try {
     const [reply] = await chrome.scripting.executeScript({
       target: { tabId },
       world: "MAIN",
-      func: (expectedOrigin: string) => {
+      func: (expectedOrigin: string, rejectedID: string) => {
         if (
           location.origin !== expectedOrigin ||
           location.pathname !== "/" ||
@@ -17,18 +17,16 @@ async function readSession(tabId: number) {
           window.top !== window
         )
           return "";
-        const getToken = (
-          window as Window & {
-            upwebReadAreNaSession?: () => Promise<string>;
-          }
-        ).upwebReadAreNaSession;
-        if (typeof getToken !== "function") return "";
+        const viewer = window as Window & {
+          upwebAreNaSession?: (rejected: string) => Promise<string>;
+        };
+        if (typeof viewer.upwebAreNaSession !== "function") return "";
         return Promise.race([
-          getToken(),
+          viewer.upwebAreNaSession(rejectedID),
           new Promise<string>((resolve) => setTimeout(() => resolve(""), 2000)),
         ]);
       },
-      args: [origin],
+      args: [origin, rejected],
     });
     const token = reply?.result;
     return typeof token === "string" &&
@@ -40,18 +38,34 @@ async function readSession(tabId: number) {
   }
 }
 
-async function currentSession(useRemembered: boolean): Promise<Result> {
+async function viewerTabs() {
   const tabs: { id?: number; url?: string; incognito?: boolean }[] =
     await chrome.tabs.query({
       url: `${origin}/*`,
       status: "complete",
     });
-  const viewers = tabs.filter((tab) => !tab.incognito && viewerPage(tab.url));
-  const values = await Promise.all(
-    viewers.map((tab) =>
-      typeof tab.id === "number" ? readSession(tab.id) : "",
-    ),
-  );
+  return tabs
+    .filter(
+      (tab) =>
+        !tab.incognito && viewerPage(tab.url) && typeof tab.id === "number",
+    )
+    .map((tab) => tab.id!);
+}
+
+async function rejectSession(credential: string): Promise<Result> {
+  const tabs = await viewerTabs();
+  if (tabs.length)
+    await Promise.all(tabs.map((id) => callSession(id, credential)));
+  else
+    await withViewer((id) => callSession(id, credential), true).catch(
+      () => null,
+    );
+  return {};
+}
+
+async function currentSession(useRemembered: boolean): Promise<Result> {
+  const viewers = await viewerTabs();
+  const values = await Promise.all(viewers.map((id) => callSession(id)));
   const tokens = [...new Set(values.filter(Boolean))];
   if (tokens.length > 1)
     return {
@@ -63,7 +77,9 @@ async function currentSession(useRemembered: boolean): Promise<Result> {
   // Open the viewer briefly if needed to read a remembered sign-in. This goes
   // through the viewer's own deployment/worker checks, never raw site storage.
   return {
-    token: (await withViewer(readSession, true).catch(() => null)) || undefined,
+    token:
+      (await withViewer((id) => callSession(id), true).catch(() => null)) ||
+      undefined,
   };
 }
 
@@ -73,7 +89,7 @@ export function setupAreNaSignIn() {
   });
   chrome.runtime.onMessage.addListener(
     (
-      message: { upwebAuth?: string },
+      message: { upwebAuth?: string; credential?: string },
       sender: { url?: string; tab?: { incognito?: boolean } },
       reply: (out: Result) => void,
     ) => {
@@ -97,6 +113,12 @@ export function setupAreNaSignIn() {
           .then(() => ({}));
       } else if (action === "read" || action === "read-saved") {
         operation = currentSession(action === "read-saved");
+      } else if (
+        action === "rejected" &&
+        message.credential &&
+        /^[a-f0-9]{64}$/.test(message.credential)
+      ) {
+        operation = rejectSession(message.credential);
       } else return;
       void operation.then(reply, () =>
         reply({

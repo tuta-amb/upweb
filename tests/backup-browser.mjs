@@ -294,6 +294,8 @@ try {
   await check.getByRole("button", { name: "Sign in to Are.na" }).waitFor();
   assert.equal(await getToken(after), undefined, "unchecked sign-in ends on tab reload");
   await check.close();
+  await site.evaluate(() => { window.upwebAreNaSession = () => Promise.resolve("untrusted-fixture"); });
+  assert.equal(await getToken(after), undefined, "the extension does not consult other origins");
 
   await after.locator("#results").evaluate((el) => { el.hidden = false; });
   const opened = ctx.waitForEvent("page");
@@ -323,10 +325,25 @@ try {
   await signOut.getByRole("button", { name: "Are.na account" }).click();
   await signOut.getByRole("button", { name: "Sign out" }).click();
   assert.equal(await getToken(reinstalled), undefined, "viewer sign-out clears extension access");
+  assert.equal(await getToken(reinstalled, "read-saved"), undefined);
+  await signOut.getByRole("button", { name: "Sign in to Are.na" }).click();
+  await signOut.getByRole("checkbox", { name: /Remember sign-in/ }).check();
+  await signOut.getByRole("button", { name: "Continue to Are.na" }).click();
+  await signOut.getByRole("button", { name: "Are.na account" }).waitFor();
+  await reinstalled.locator("#results").evaluate((el) => { el.hidden = false; });
+  await reinstalled.evaluate(() => {
+    const original = window.fetch.bind(window);
+    window.fetch = (url, options) => new URL(url).origin === "https://api.are.na"
+      ? Promise.resolve(new Response(null, { status: 401 })) : original(url, options);
+  });
+  await reinstalled.getByRole("combobox", { name: "Destination channel" }).fill("fixture-channel");
+  await reinstalled.getByRole("button", { name: "Review destination" }).click();
+  await reinstalled.getByText(/Are.na rejected this sign-in/).waitFor();
+  await signOut.getByText(/Are.na rejected this sign-in/).waitFor();
+  assert.equal(await getToken(reinstalled), undefined, "a revoked grant clears both sides");
   await signOut.close();
   assert.equal(await getToken(reinstalled, "read-saved"), undefined);
-  console.log("oauth: viewer → extension, extension-started sign-in → viewer, tab-only reload, real reinstall, and sign-out passed");
-
+  console.log("oauth: origin pinning, both sign-in directions, tab-only reload, real reinstall, sign-out, and rejected grant passed");
 } finally {
   await ctx?.close();
   await new Promise((closed) => server.close(closed));

@@ -350,6 +350,8 @@ try {
       sort: "score_desc", scope: "all", page: "1", per: "24",
     });
     assert.equal(page.url().includes(token), false);
+    assert.equal(page.url().includes("fixture-authorization-code"), false);
+    assert.equal((await page.content()).includes(token), false);
     await page.waitForFunction(() => [...document.querySelectorAll(".result-cover img")].every((img) => img.complete && img.naturalWidth > 0));
     await page.screenshot({ path: `${fixture}/viewer-search.png` });
     await page.getByLabel("Sort", { exact: true }).selectOption("random");
@@ -382,13 +384,11 @@ try {
     await account.click();
     oauth.badToken = true;
     await continueToAreNa.click();
-    await account.waitFor();
-    await page.getByRole("link", { name: "Search", exact: true }).click();
     await page.getByText(/Are.na rejected this sign-in/).waitFor();
-    await account.click();
-    await signOut.click();
+    assert.equal(await signOut.isVisible(), false, "a rejected grant clears the viewer session");
+    await page.getByRole("button", { name: "Cancel" }).click();
     await page.getByText(/Sign in to Are.na to search/).waitFor();
-    console.log("Search, pagination, private channel, private archive, bearer scoping, and token replacement/removal passed.");
+    console.log("Search, private replay, PKCE, rejected state, bearer scoping, and revoked grant passed.");
   }
   if (split) {
     await page.setViewportSize({ width: 1120, height: 760 });
@@ -413,6 +413,8 @@ try {
     await page.reload();
     await result.waitFor();
     assert.equal(page.url().includes(token), false);
+    assert.equal(page.url().includes("fixture-authorization-code"), false);
+    assert.equal((await page.content()).includes(token), false);
     const nav = page.waitForEvent("framenavigated", {
       predicate: (frame) => frame.url().startsWith(replayOrigin) && /mp_\//.test(frame.url()),
     });

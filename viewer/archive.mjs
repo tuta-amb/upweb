@@ -73,7 +73,7 @@ async function readSlice(response, start, length, signal) {
 
 export async function openArchive(
   id,
-  { fetcher = fetch, token, proxy = "", signal = new AbortController().signal } = {},
+  { fetcher = fetch, token, onUnauthorized, proxy = "", signal = new AbortController().signal } = {},
 ) {
   if (!isID(id)) throw new Error("Enter a valid Are.na block ID.");
   const request = (url, timeout, headers) =>
@@ -85,7 +85,7 @@ export async function openArchive(
       headers,
       signal: AbortSignal.any([signal, AbortSignal.timeout(timeout)]),
     });
-  const r = await arenaGET(`/blocks/${id}`, { token, fetcher, signal });
+  const r = await arenaGET(`/blocks/${id}`, { token, fetcher, signal, onUnauthorized });
   const unavailable = token
     ? "This block was not found or your token cannot access it."
     : "This block was not found or is not public. Sign in to Are.na to open private blocks.";
