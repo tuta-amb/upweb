@@ -11,6 +11,10 @@ on:
         description: Test the upstream sync candidate bundle from this run
         type: string
         default: ""
+    outputs:
+      tested_sha:
+        description: Exact revision that passed extension and viewer checks
+        value: ${{ jobs.build.outputs.tested_sha }}
 
 permissions:
   contents: read
@@ -22,6 +26,7 @@ jobs:
     timeout-minutes: 15
     outputs:
       viewer_changed: ${{ steps.viewer-change.outputs.changed }}
+      tested_sha: ${{ steps.tested.outputs.sha }}
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
       UPWEB_OUTPUT: ${{ github.workspace }}/dist/evidence
@@ -89,6 +94,9 @@ jobs:
           for mode in cdn range failed-mirror split; do
             FIXTURE_CDN="$mode" node tests/viewer-browser.mjs
           done
+      - name: Record tested commit
+        id: tested
+        run: printf 'sha=%s\n' "$(git rev-parse --verify HEAD)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         if: github.event_name != 'pull_request'
         with:

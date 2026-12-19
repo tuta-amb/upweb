@@ -62,7 +62,7 @@ If you set CSP or framing headers, allow the viewer to frame this separate host 
 
 When a push to `main` changes `viewer/`, the viewer CSS in `static/upweb.css`, or the viewer’s build inputs in `package.json`/`yarn.lock`, GitHub Actions waits for the build and browser tests to pass, then uses Wrangler to publish the replay host (`dist/viewer-replay-host/`) to `stag-sandbox-rwp-na` first, then the viewer (`dist/viewer/`) to `stag-rwp-na`. Both Pages projects must use `main` as their production branch. Set the `CLOUDFLARE_API_TOKEN` repository secret to a token with Cloudflare Pages write access and the `CLOUDFLARE_ACCOUNT_ID` repository variable to the account ID. CI still uploads the build artifacts.
 
-Extension-only pushes, PRs, and manual CI runs do not deploy Pages. The scheduled upstream sync pushes using GitHub’s built-in token, which does not trigger a separate Pages deploy.
+Extension-only pushes, PRs, and manual CI runs do not deploy Pages. The daily ArchiveWeb.page sync runs the extension and viewer build and browser tests on the exact proposed merge commit before pushing it to `main`; it publishes those builds as artifacts in the sync run. Its push uses GitHub’s built-in token and does not trigger a separate run or Pages deploy.
 
 ### OAuth callback and optional remembered sign-in
 
