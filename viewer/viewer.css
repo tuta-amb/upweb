@@ -243,6 +243,7 @@ header a:focus-visible, .token-button:focus-visible { outline-color: #78a9ff; }
 #owned-channels a small { white-space: nowrap; text-align: end; }
 #pages:not([hidden]) { display: flex; justify-content: center; align-items: center; gap: 12px; margin-block: 16px 0; }
 #pages a { padding: 4px 7px; border: 1px solid var(--line); text-decoration: none; }
+#owned-channels:not([hidden]) + #pages { max-inline-size: 48rem; }
 @media (max-width: 800px) {
   .loaded header { flex-wrap: wrap; }
   .loaded #quick-open { order: 1; flex-basis: 100%; }
@@ -250,8 +251,11 @@ header a:focus-visible, .token-button:focus-visible { outline-color: #78a9ff; }
 @media (max-width: 640px) {
   header { gap: 4px 8px; padding: 8px; }
   .loaded header { gap: 4px 8px; }
-  .browse-controls { grid-template-columns: minmax(5rem, 1fr) minmax(7rem, 1.3fr) auto; }
-  .browse-query { grid-column: span 2; }
+  .browse-controls { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+  .browse-query, .browse-user, .browse-controls > div:has(#browse-sort) { grid-column: span 6; }
+  .browse-controls > div:has(#browse-scope), .browse-controls > button { grid-column: span 3; }
+  .browse-controls select { inline-size: 100%; }
+  .browse-controls > button { padding-inline: 4px; }
   .browse-controls input, #channel-ref { font-size: 16px; }
   .results { grid-template-columns: repeat(auto-fill, minmax(min(100%, 135px), 1fr)); gap: 8px; }
 }
