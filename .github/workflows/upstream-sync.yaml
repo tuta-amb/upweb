@@ -1,0 +1,141 @@
+name: Sync upstream ArchiveWeb.page
+
+on:
+  schedule:
+    - cron: '17 8 * * *'
+      timezone: America/New_York
+  workflow_dispatch:
+
+permissions: {}
+concurrency:
+  group: upstream-sync-main
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.repository == 'tuta-amb/upweb' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      status: ${{ steps.merge.outputs.status }}
+      reason: ${{ steps.merge.outputs.reason }}
+      base: ${{ steps.merge.outputs.base }}
+      upstream: ${{ steps.merge.outputs.upstream }}
+      sha: ${{ steps.merge.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Prepare merge without pushing
+        id: merge
+        shell: bash
+        run: |
+          git fetch --no-tags https://github.com/webrecorder/archiveweb.page.git refs/heads/main
+          bash .github/scripts/prepare-upstream-sync.sh "$RUNNER_TEMP/candidate.bundle"
+      - uses: actions/upload-artifact@v4
+        if: steps.merge.outputs.status == 'candidate'
+        with:
+          name: upstream-sync-candidate
+          path: ${{ runner.temp }}/candidate.bundle
+          if-no-files-found: error
+          retention-days: 7
+
+  validate:
+    needs: prepare
+    if: needs.prepare.outputs.status == 'candidate'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yaml
+    with:
+      candidate_sha: ${{ needs.prepare.outputs.sha }}
+
+  publish:
+    needs: [prepare, validate]
+    if: needs.validate.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: upstream-sync-candidate
+          path: ${{ runner.temp }}/upstream-sync
+      - name: Push only the tested commit, without checking out candidate files
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ needs.prepare.outputs.base }}
+          UPSTREAM_SHA: ${{ needs.prepare.outputs.upstream }}
+          CANDIDATE_SHA: ${{ needs.prepare.outputs.sha }}
+        run: |
+          git init --bare "$RUNNER_TEMP/publish.git"
+          cd "$RUNNER_TEMP/publish.git"
+          url=https://github.com/tuta-amb/upweb.git
+          git fetch --no-tags "$url" refs/heads/main
+          if [[ "$(git rev-parse FETCH_HEAD)" != "$BASE_SHA" ]]; then
+            echo 'main moved during checks. The next run will prepare a fresh merge.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git fetch "$RUNNER_TEMP/upstream-sync/candidate.bundle" refs/heads/sync-candidate
+          test "$(git rev-parse FETCH_HEAD)" = "$CANDIDATE_SHA"
+          test "$(git rev-parse "$CANDIDATE_SHA^1")" = "$BASE_SHA"
+          test "$(git rev-parse "$CANDIDATE_SHA^2")" = "$UPSTREAM_SHA"
+          git diff --quiet "$BASE_SHA" "$CANDIDATE_SHA" -- .github/workflows .github/actions .github/scripts
+          gh auth setup-git --hostname github.com
+          git push "$url" "$CANDIDATE_SHA:refs/heads/main"
+          printf 'Merged upstream `%s` into main as `%s`. Both tested builds are in this run’s artifacts.\n' \
+            "$UPSTREAM_SHA" "$CANDIDATE_SHA" >> "$GITHUB_STEP_SUMMARY"
+
+  flag-review:
+    needs: [prepare, validate, publish]
+    if: >-
+      !cancelled() && needs.prepare.outputs.upstream != '' &&
+      (needs.prepare.outputs.status == 'blocked' || needs.prepare.result == 'failure' ||
+      needs.validate.result == 'failure' || needs.publish.result == 'failure')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open at most one review issue for this upstream revision
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_SHA: ${{ needs.prepare.outputs.upstream }}
+          BASE_SHA: ${{ needs.prepare.outputs.base }}
+          BLOCK_REASON: ${{ needs.prepare.outputs.reason }}
+          PREPARE_RESULT: ${{ needs.prepare.result }}
+          VALIDATE_RESULT: ${{ needs.validate.result }}
+          PUBLISH_RESULT: ${{ needs.publish.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Upstream sync needs review: ${UPSTREAM_SHA:0:12}"
+          existing=$(gh api --paginate 'repos/tuta-amb/upweb/issues?state=open&per_page=100' \
+            --jq '.[] | select(.pull_request == null) | .title')
+          if grep -Fxq "$title" <<< "$existing"; then
+            echo "An open issue already tracks $UPSTREAM_SHA." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [[ -z "$BLOCK_REASON" ]]; then
+            if [[ "$PREPARE_RESULT" == failure ]]; then
+              BLOCK_REASON='The workflow could not prepare the candidate.'
+            elif [[ "$VALIDATE_RESULT" == failure ]]; then
+              BLOCK_REASON='The proposed merge did not pass the extension and viewer checks.'
+            else
+              BLOCK_REASON="The tested merge could not be pushed (publish: $PUBLISH_RESULT)."
+            fi
+          fi
+          {
+            printf '%s\n\n' "$BLOCK_REASON"
+            printf '%s\n\n' 'The sync job did not change main.'
+            printf 'Upstream commit: https://github.com/webrecorder/archiveweb.page/commit/%s\n\n' "$UPSTREAM_SHA"
+            printf 'Fork base: `%s`\n\n' "$BASE_SHA"
+            printf '[Run summary and logs](%s).\n\n' "$RUN_URL"
+            printf '%s\n' 'To resolve this on a local review branch based on upweb/main:'
+            printf '\n```sh\ngit fetch https://github.com/webrecorder/archiveweb.page.git refs/heads/main\ngit merge %s\n```\n\n' "$UPSTREAM_SHA"
+            printf '%s\n' 'Resolve and test the merge, then open a PR into main. Close this issue when fixed.'
+          } | gh issue create --repo tuta-amb/upweb --title "$title" --body-file -
