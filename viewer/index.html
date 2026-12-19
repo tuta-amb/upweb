@@ -12,29 +12,38 @@
     <script src="./app.js" type="module"></script>
   </head>
   <body>
-    <header><b>rwp-na</b><span>Are.na web archive viewer</span></header>
+    <header>
+      <b>rwp-na</b><span id="tagline">Are.na web archive viewer</span>
+      <span id="archive-title" hidden></span>
+      <div id="quick-open"></div>
+      <div id="archive-actions" hidden>
+        <span id="archive-sizes"></span>
+        <a id="download" hidden>Download archive (.wacz)</a>
+      </div>
+    </header>
     <main>
       <section id="intro">
         <h1>Replay an Are.na archive</h1>
         <p>
           upweb saves a readable PDF and the original site capture in one Are.na
-          block. The WACZ is a normal PDF attachment stored as raw bytes. The
-          block records where it starts and how long it is, so ReplayWeb.page
-          can load the archive out of the PDF.
+          block. The block records where the WACZ starts in the PDF and how long
+          it is, so you can replay it here or download the archive on its own.
         </p>
       </section>
-      <form id="open">
-        <label for="block">Are.na block URL or ID</label>
-        <div class="entry">
-          <input
-            id="block"
-            name="block"
-            placeholder="https://www.are.na/block/123456"
-            autocomplete="off"
-            required
-          /><button type="submit">Open archive</button>
-        </div>
-      </form>
+      <div id="landing-open">
+        <form id="open">
+          <label for="block">Are.na block URL or ID</label>
+          <div class="entry">
+            <input
+              id="block"
+              name="block"
+              placeholder="https://www.are.na/block/123456"
+              autocomplete="off"
+              required
+            /><button type="submit">Open archive</button>
+          </div>
+        </form>
+      </div>
       <p role="status" aria-live="polite" id="state"></p>
       <div id="replay"></div>
     </main>

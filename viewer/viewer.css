@@ -19,8 +19,113 @@ main {
 #block {
   min-block-size: 36px;
 }
+
+body.loaded {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  block-size: 100dvh;
+}
+.loaded header {
+  min-block-size: 40px;
+  padding: 4px 12px;
+  gap: 4px 12px;
+}
+#quick-open:empty {
+  display: none;
+}
+#quick-open {
+  flex: 0 1 28rem;
+  min-inline-size: 0;
+}
+#archive-title:not([hidden]) {
+  flex: 1;
+  min-inline-size: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#archive-actions:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 4px 12px;
+  flex: none;
+}
+#archive-sizes {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#download:not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  min-block-size: 32px;
+  padding-inline: 8px;
+  border: 1px solid #8d8d8d;
+  color: #f4f4f4;
+  text-decoration: none;
+}
+#download:hover {
+  background: #393939;
+}
+#download:focus-visible {
+  outline-color: #78a9ff;
+}
+.loaded #open label,
+.loaded #state:not([data-error]) {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  min-block-size: 0;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.loaded #block,
+.loaded .entry button {
+  min-block-size: 32px;
+}
+.loaded .entry button {
+  padding-block: 3px;
+}
+.loaded main {
+  display: flex;
+  flex-direction: column;
+  max-inline-size: none;
+  min-block-size: 0;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+}
+.loaded #state[data-error] {
+  margin-inline: 12px;
+}
 #replay:not(:empty) {
-  block-size: max(32rem, calc(100dvh - 10.5rem));
-  margin-block-start: 8px;
-  border: 1px solid var(--line);
+  flex: 1;
+  min-block-size: 0;
+  overflow: hidden;
+  background: var(--layer);
+}
+#replay > replay-web-page {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+}
+@media (max-width: 640px) {
+  .loaded header {
+    flex-wrap: wrap;
+    padding-inline: 8px;
+  }
+  #archive-actions:not([hidden]) {
+    flex-direction: column-reverse;
+    align-items: end;
+    gap: 0;
+  }
+  #quick-open {
+    order: 1;
+    flex-basis: 100%;
+  }
+  .loaded .entry input {
+    font-size: 16px;
+  }
 }

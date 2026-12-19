@@ -74,7 +74,7 @@ test("creates a file block with custom metadata and updates its description sepa
   });
   assert.equal(
     calls[4].body.description,
-    "View the full web archive in your browser [here](https://rwp-na.stag.lol/#314)",
+    "View the full web archive in your browser ==[here](https://rwp-na.stag.lol/#314)==",
   );
   assert.equal(calls[4].body.description, replayDescription(314));
   assert.throws(() => checkSize(1000, 2001, 3000), /exceeds/);

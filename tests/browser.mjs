@@ -7,6 +7,22 @@ import { createHash } from "node:crypto";
 import { chromium } from "playwright-core";
 
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
+const countMagenta = (page, png) =>
+  page.evaluate(async (base64) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${base64}`;
+    await image.decode();
+    const context = new OffscreenCanvas(image.width, image.height).getContext(
+      "2d",
+    );
+    context.drawImage(image, 0, 0);
+    const { data } = context.getImageData(0, 0, image.width, image.height);
+    let count = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i] === 255 && data[i + 1] === 0 && data[i + 2] === 255) count++;
+    }
+    return count;
+  }, png.toString("base64"));
 const server = createServer(({ url }, res) => {
   res.setHeader("content-type", "text/html; charset=utf-8");
   res.setHeader("cache-control", "no-store");
@@ -24,6 +40,7 @@ await mkdir(files, { recursive: true });
 const ctx = await chromium.launchPersistentContext(root, {
   executablePath: process.env.CHROME || chromium.executablePath(),
   headless: true,
+  ignoreDefaultArgs: ["--hide-scrollbars"],
   args: [
     `--disable-extensions-except=${extension}`,
     `--load-extension=${extension}`,
@@ -81,6 +98,32 @@ try {
     "250",
   );
   await settings.click();
+  await site.evaluate(() => {
+    const style = document.createElement("style");
+    style.id = "test-scrollbars";
+    style.textContent = `
+      body { min-height: 1800px; }
+      *::-webkit-scrollbar { width: 24px; height: 24px; }
+      *::-webkit-scrollbar-track, *::-webkit-scrollbar-thumb { background: #f0f; }
+      #test-scroller { position: fixed; top: 12px; right: 12px; width: 240px;
+        height: 180px; overflow: scroll; background: #e0e0e0; }
+      #test-scroller div { padding: 12px; width: 360px; height: 320px; }
+    `;
+    const panel = document.createElement("div");
+    panel.id = "test-scroller";
+    const content = document.createElement("div");
+    content.textContent = "Scrollable fixture panel";
+    panel.append(content);
+    document.head.append(style);
+    document.body.append(panel);
+  });
+  const before = await site.screenshot({
+    path: resolve(files, "cover-before.png"),
+  });
+  assert.ok(
+    (await countMagenta(control, before)) > 1000,
+    "Fixture scrollbars must be visible",
+  );
   await control.getByRole("button", { name: "Capture cover" }).click();
   await control
     .getByRole("button", { name: "Confirm, export PDF and start recording" })
@@ -98,6 +141,19 @@ try {
   );
   assert.equal(png.readUInt32BE(16), 1200);
   assert.equal(png.readUInt32BE(20), 1200);
+  assert.equal(
+    await countMagenta(control, png),
+    0,
+    "Cover must hide fixture scrollbars",
+  );
+  assert.ok(
+    (await countMagenta(control, await site.screenshot())) > 1000,
+    "Scrollbars must return after the cover",
+  );
+  await site.evaluate(() => {
+    document.querySelector("#test-scrollbars").remove();
+    document.querySelector("#test-scroller").remove();
+  });
   await writeFile(resolve(files, "cover.png"), png);
   await control.getByLabel("Apply automatic readability tweaks").uncheck();
   await control.getByText("Automatic tweaks are off.").waitFor();
@@ -122,6 +178,22 @@ try {
   await control
     .getByText("Ready to save locally or upload to Are.na.")
     .waitFor({ timeout: 25000 });
+  const uploadPanel = control.locator("#publish");
+  assert.equal(await uploadPanel.evaluate((panel) => panel.open), true);
+  assert.equal(
+    await control.getByLabel("Are.na token with WRITE access").isVisible(),
+    true,
+  );
+  assert.equal(
+    await control
+      .getByRole("button", { name: "Review destination" })
+      .isVisible(),
+    true,
+  );
+  await control.screenshot({
+    path: resolve(files, "save-ui.png"),
+    fullPage: true,
+  });
   const start = +(await control.locator("#bytes").textContent())
     .match(/byte ([\d,]+)/)[1]
     .replaceAll(",", "");
@@ -146,7 +218,7 @@ try {
     }),
   );
   console.log(
-    `Chrome: 1200×1200 cover, preview override, PDF, original page reload, second page recorded, exact WACZ at offset ${start}, length ${
+    `Chrome: 1200×1200 cover hides scrollbars and restores them to the page, preview override, PDF, original page reload, second page recorded, exact WACZ at offset ${start}, length ${
       wacz.length
     }, sha256 ${hash(wacz)}`,
   );

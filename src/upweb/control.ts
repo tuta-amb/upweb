@@ -29,6 +29,14 @@ const css = `
   }
 `;
 const cssInjection = { target: { tabId: tab }, css, origin: "USER" };
+const coverScrollbarCSS = {
+  target: { tabId: tab, allFrames: true },
+  css: `
+    * { scrollbar-width: none !important; }
+    *::-webkit-scrollbar { display: none !important; }
+  `,
+  origin: "USER" as const,
+};
 let source: { title: string; url: string; domain: string };
 let cover: Blob | undefined;
 let pdf: Uint8Array | undefined;
@@ -143,27 +151,32 @@ bind("cover", async () => {
   const png = await debuggerRun(async () => {
     const send = (method: string, params = {}) =>
       chrome.debugger.sendCommand(debuggee, method, params);
-    await send("Emulation.setDeviceMetricsOverride", {
-      width: 1200,
-      height: 1200,
-      deviceScaleFactor: 1,
-      mobile: false,
-    });
+    await chrome.scripting.insertCSS(coverScrollbarCSS);
     try {
-      await send("Runtime.evaluate", {
-        expression:
-          "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))",
-        awaitPromise: true,
+      await send("Emulation.setDeviceMetricsOverride", {
+        width: 1200,
+        height: 1200,
+        deviceScaleFactor: 1,
+        mobile: false,
       });
-      return (
-        await send("Page.captureScreenshot", {
-          format: "png",
-          fromSurface: true,
-          captureBeyondViewport: false,
-        })
-      ).data as string;
+      try {
+        await send("Runtime.evaluate", {
+          expression:
+            "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))",
+          awaitPromise: true,
+        });
+        return (
+          await send("Page.captureScreenshot", {
+            format: "png",
+            fromSurface: true,
+            captureBeyondViewport: false,
+          })
+        ).data as string;
+      } finally {
+        await send("Emulation.clearDeviceMetricsOverride");
+      }
     } finally {
-      await send("Emulation.clearDeviceMetricsOverride");
+      await chrome.scripting.removeCSS(coverScrollbarCSS);
     }
   });
   cover = new Blob([decoder(png)], { type: "image/png" });
