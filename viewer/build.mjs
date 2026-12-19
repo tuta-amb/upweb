@@ -56,6 +56,7 @@ await Promise.all(
 
 const hostAssets = {
   "viewer/replay-bridge.html": "index.html",
+  "viewer/replay-headers": "_headers",
   "viewer/replay-bridge.css": "bridge.css",
   "node_modules/replaywebpage/ui.js": "ui.js",
   "node_modules/replaywebpage/sw.js": "player/sw.js",
