@@ -96,9 +96,6 @@ const server = createServer(async (req, res) => {
       .end(pdf.subarray(+first, +last + 1));
   }
   try {
-    if (path === "/viewer/replay/sw.js") {
-      return res.writeHead(200, { "Content-Type": "text/javascript" }).end("self.addEventListener('fetch', () => {});");
-    }
     if (!/^\/viewer\/(?:[\w.-]+\/)*[\w.-]*$/.test(path))
       return res.writeHead(404).end();
     const asset = path.endsWith("/oauth") ? "index.html" : path.slice("/viewer/".length) || "index.html";
@@ -488,20 +485,7 @@ try {
     await page.reload();
     await page.getByText(/This block was not found or is not public/).waitFor();
     assert.deepEqual(blockRequests.at(-1), [125, undefined]);
-    await page.evaluate(async () => { await navigator.serviceWorker.register("/viewer/replay/sw.js"); });
-    await page.reload();
-    await signIn.click();
-    await page.getByText(/An old service worker is blocking remembered sign-in/).waitFor();
-    assert.equal(await remember.isVisible(), false);
-    await page.evaluate(async () => {
-      const registrations = await navigator.serviceWorker.getRegistrations();
-      await Promise.all(registrations.map((registration) => registration.unregister()));
-    });
-    await page.reload();
-    await signIn.click();
-    await remember.waitFor();
-    assert.equal(await remember.isChecked(), false);
-    console.log("Opt-in token survives reload, opens a private archive across origins, then is removed by sign-out; legacy worker prevents remembering.");
+    console.log("Opt-in token survives reload, opens a private archive across origins, then is removed by sign-out.");
   }
   console.log(
     `Static ReplayWeb.page: landing, two error states, URL/ID, byte-exact WACZ download, and full-page desktop/mobile replay passed (${s3Ranges.length} S3 request(s), ${cdnRanges.length} attachments.are.na request(s)).`,

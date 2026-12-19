@@ -4,7 +4,7 @@ const root = new URL("../", import.meta.url);
 const dest = new URL("dist/viewer/", root);
 const host = new URL("dist/viewer-replay-host/", root);
 await Promise.all(
-  ["isolated-replay/", "fonts/"].map((path) =>
+  ["isolated-replay/", "replay/", "fonts/"].map((path) =>
     mkdir(new URL(path, dest), { recursive: true }),
   ),
 );
@@ -31,6 +31,8 @@ if (!bridge.success) throw new AggregateError(bridge.logs, "Replay host bundle f
 const assets = {
   "viewer/index.html": "index.html",
   "viewer/_redirects": "_redirects",
+  "viewer/viewer-headers": "_headers",
+  "viewer/replay-retire.js": "replay/retire.js",
   "viewer/viewer.css": "viewer.css",
   "static/upweb.css": "upweb.css",
   "node_modules/replaywebpage/ui.js": "isolated-replay/ui.js",
@@ -53,6 +55,9 @@ await Promise.all(
     copyFile(new URL(from, root), new URL(to, dest)),
   ),
 );
+
+// The old URL must never serve the original replay worker again.
+await copyFile(new URL("viewer/replay-retire.js", root), new URL("replay/sw.js", dest));
 
 const hostAssets = {
   "viewer/replay-bridge.html": "index.html",

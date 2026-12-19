@@ -86,14 +86,15 @@ jobs:
         run: |
           yarn build:ext
           yarn build:viewer
-      - name: Install Chromium
-        run: yarn playwright-core install --with-deps chromium
+      - name: Install Chromium and Firefox
+        run: yarn playwright-core install --with-deps chromium firefox
       - name: Test extension capture and viewer replay
         run: |
           yarn test:browser
           for mode in cdn range failed-mirror split; do
             FIXTURE_CDN="$mode" node tests/viewer-browser.mjs
           done
+          node tests/viewer-migration-browser.mjs
       - name: Record tested commit
         id: tested
         run: printf 'sha=%s\n' "$(git rev-parse --verify HEAD)" >> "$GITHUB_OUTPUT"

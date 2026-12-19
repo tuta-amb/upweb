@@ -4,6 +4,7 @@ import { openArchive } from "./archive.mjs";
 import { currentProfile } from "./arena.mjs";
 import { browse, browseState, clearBrowseResults } from "./browse.mjs";
 import { bridgeURL, mountCrossOrigin, mountReplay } from "./replay.mjs";
+import { legacyReplayIssue } from "./legacy-replay.mjs";
 
 const $ = (id) => document.getElementById(id);
 const isID = (value) => /^[1-9]\d{0,14}$/.test(value);
@@ -112,12 +113,8 @@ async function initRemember() {
     return;
   }
   try {
-    const scopes = await navigator.serviceWorker.getRegistrations();
-    const oldReplay = new URL("./replay/", location.href).href;
-    if (scopes.some(({ scope }) => scope === oldReplay) || navigator.serviceWorker.controller) {
-      rememberIssue = "An old service worker is blocking remembered sign-in. Close other viewer tabs, unregister the viewer site's old worker in browser settings, then reload.";
-      return;
-    }
+    rememberIssue = await legacyReplayIssue(navigator.serviceWorker, location.href);
+    if (rememberIssue) return;
     const stored = localStorage.getItem(SAVED_KEY);
     canRemember = true;
     token = validToken(stored) ? stored : "";
@@ -180,6 +177,7 @@ $("token-form").addEventListener("submit", async (event) => {
   if (!canSignIn) return;
   event.submitter.disabled = true;
   try {
+    await authReady;
     await beginOAuth(redirect, canRemember && remember.checked, location.hash);
   } catch {
     tokenError("Could not start Are.na sign-in. Check your browser's site storage permissions.");
