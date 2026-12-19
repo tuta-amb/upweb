@@ -1,4 +1,5 @@
 import { beginOAuth, consumeCallback, exchangeCode, SAVED_KEY, validToken } from "./auth.mjs";
+import { credentialID } from "../src/upweb/credential.mjs";
 import { openArchive } from "./archive.mjs";
 import { browse, browseState } from "./browse.mjs";
 import { bridgeURL, mountCrossOrigin, mountReplay } from "./replay.mjs";
@@ -70,6 +71,17 @@ function applyToken(value, save = false) {
   token = value;
   remembered = canRemember && save;
   accounts?.postMessage("refresh");
+}
+
+function rejectToken(rejected) {
+  if (token !== rejected || !token) return;
+  let message = "Are.na rejected this sign-in. Sign in again to continue.";
+  try { applyToken(""); } catch (error) { message = error.message; }
+  token = "";
+  remembered = false;
+  tokenControls();
+  showSignIn(message);
+  void load();
 }
 
 function reconcileAccount() {
@@ -198,7 +210,7 @@ async function load() {
   const request = new AbortController();
   active = request;
   status("");
-  if (state) return browse(state, { token, signal: request.signal });
+  if (state) return browse(state, { token, signal: request.signal, onUnauthorized: rejectToken });
   if (!hash) return;
   if (!isID(hash))
     return status("Enter an Are.na block URL or numeric ID.", true);
@@ -209,6 +221,7 @@ async function load() {
       signal: request.signal,
       proxy,
       token,
+      onUnauthorized: rejectToken,
     });
     request.signal.throwIfAborted();
     objectURL = URL.createObjectURL(archive);
@@ -257,7 +270,13 @@ const authReady = (async () => {
 })();
 // The extension executes its own getter call on the exact viewer root only.
 // No external messaging listener, DOM value, or request is used to pass the token.
-if (canSignIn) Object.defineProperty(window, "upwebReadAreNaSession", {
-  value: async () => { await authReady; return token; },
+if (canSignIn) Object.defineProperty(window, "upwebAreNaSession", {
+  value: async (rejected = "") => {
+    await authReady;
+    if (!rejected) return token;
+    const current = token;
+    if (current && await credentialID(current) === rejected) rejectToken(current);
+    return "";
+  },
 });
 void authReady.then(load);

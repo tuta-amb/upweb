@@ -22,12 +22,12 @@ export function identifyChannel(input) {
   }
 }
 
-export async function arenaGET(path, { token, fetcher = fetch, signal } = {}) {
+export async function arenaGET(path, { token, fetcher = fetch, signal, onUnauthorized } = {}) {
   const url = new URL(`${API}${path}`);
   if (url.origin !== "https://api.are.na" || !url.pathname.startsWith("/v3/"))
     throw new Error("Invalid Are.na API endpoint.");
   const timeout = AbortSignal.timeout(15_000);
-  return fetcher(url, {
+  const response = await fetcher(url, {
     headers: token ? { Authorization: `Bearer ${token}` } : undefined,
     credentials: "omit",
     redirect: "error",
@@ -35,6 +35,8 @@ export async function arenaGET(path, { token, fetcher = fetch, signal } = {}) {
     cache: "no-store",
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   });
+  if (token && response.status === 401 && !signal?.aborted) onUnauthorized?.(token);
+  return response;
 }
 
 export const isUpwebPDF = (block) =>

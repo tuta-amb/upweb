@@ -1,10 +1,10 @@
-import { arena, type ChannelSuggestion } from "./arena.mjs";
+import type { arena, ChannelSuggestion } from "./arena.mjs";
 
 const DEBOUNCE_MS = 300;
 
 export function setupChannelPicker(
   channel: HTMLInputElement,
-  getToken: () => Promise<string>,
+  getAccount: () => Promise<ReturnType<typeof arena> | undefined>,
   owned: HTMLInputElement,
   list: HTMLElement,
   hint: HTMLElement,
@@ -70,16 +70,14 @@ export function setupChannelPicker(
       const pending = new AbortController();
       request = pending;
       try {
-        const token = await getToken();
-        if (pending.signal.aborted) return;
-        if (!token) return;
+        const account = await getAccount();
+        if (pending.signal.aborted || !account) return;
         hint.textContent = "Searching Are.na…";
-        const { items, premiumSearchUnavailable } = await arena(
-          token,
-        ).suggestChannels(query, {
-          signal: pending.signal,
-          ownedOnly,
-        });
+        const { items, premiumSearchUnavailable } =
+          await account.suggestChannels(query, {
+            signal: pending.signal,
+            ownedOnly,
+          });
         if (pending.signal.aborted) return;
         render(items);
         hint.textContent = ownedOnly

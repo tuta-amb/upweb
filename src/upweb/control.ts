@@ -6,6 +6,7 @@ import {
   isID,
 } from "./arena.mjs";
 import { BACKUP_DEFAULTS, BACKUP_STALE } from "./backup.mjs";
+import { credentialID } from "./credential.mjs";
 import { embedArchive } from "./pdf.mjs";
 import { setupChannelPicker } from "./channel-picker";
 
@@ -351,13 +352,8 @@ async function confirmUpload() {
     throw new Error("Sign in to Are.na from the upload section first.");
   if (!isChannelRef(slug))
     throw new Error("Enter an Are.na channel slug or ID.");
-  const account = arena(token);
-  // Bind the confirmation to the sign-in without retaining a bearer in the UI.
-  const credential = Array.from(
-    new Uint8Array(
-      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)),
-    ),
-  ).join(",");
+  const account = arenaForSession(token);
+  const credential = await credentialID(token);
   const button = $<HTMLButtonElement>("upload");
   const prefs = {
     upwebChannel: slug,
@@ -523,6 +519,20 @@ async function arenaSession(readSaved = false) {
   return (result?.token ?? "") as string;
 }
 
+function arenaForSession(token: string) {
+  return arena(token, fetch, async () => {
+    await chrome.runtime
+      .sendMessage({
+        upwebAuth: "rejected",
+        credential: await credentialID(token),
+      })
+      .catch(() => {});
+    await refreshAreNa();
+    $("arenaAuthState").textContent =
+      "Are.na rejected this sign-in. Sign in again to upload.";
+  });
+}
+
 async function refreshAreNa(readSaved = false) {
   try {
     const token = await arenaSession(readSaved);
@@ -552,7 +562,10 @@ function resetDestinationReview() {
 }
 const closeChannelPicker = setupChannelPicker(
   input("channel"),
-  () => arenaSession(true),
+  async () => {
+    const token = await arenaSession(true);
+    return token ? arenaForSession(token) : undefined;
+  },
   input("ownedChannels"),
   $("channelOptions"),
   $("channelHint"),

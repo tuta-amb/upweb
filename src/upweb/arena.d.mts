@@ -22,7 +22,11 @@ export type ChannelSuggestion = {
   owner?: string;
   owned: boolean;
 };
-export function arena(token: string): {
+export function arena(
+  token: string,
+  fetcher?: typeof fetch,
+  onUnauthorized?: () => Promise<void>,
+): {
   suggestChannels(
     query: string,
     options?: { signal?: AbortSignal; ownedOnly?: boolean },

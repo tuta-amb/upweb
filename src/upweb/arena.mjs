@@ -66,7 +66,7 @@ const fold = (value) =>
 const isOwned = (channel, id) =>
   channel.owner?.type === "User" && channel.owner.id === id;
 
-export function arena(token, fetcher = fetch) {
+export function arena(token, fetcher = fetch, onUnauthorized) {
   let ownedCatalog;
   let premiumSearchUnavailable = false;
   async function api(path, method, data, signal) {
@@ -83,6 +83,7 @@ export function arena(token, fetcher = fetch) {
       },
       body: data === undefined ? undefined : JSON.stringify(data),
     });
+    if (r.status === 401 && onUnauthorized) await onUnauthorized();
     if (!r.ok)
       throw Object.assign(
         new Error(
