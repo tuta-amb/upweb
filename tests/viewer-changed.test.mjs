@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+const script = fileURLToPath(new URL("../.github/scripts/viewer-changed.mjs", import.meta.url));
+
+test("detects viewer inputs without redeploying for extension-only changes", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "upweb-viewer-change-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+  const put = (file, content) => writeFileSync(join(cwd, file), content);
+  const commit = () => {
+    git("add", ".");
+    git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.com", "-c", "commit.gpgSign=false", "commit", "-qm", "fixture");
+    return git("rev-parse", "HEAD");
+  };
+  const changed = (before, after) => execFileSync(process.execPath, [script, before, after], { cwd, encoding: "utf8" }).trim();
+  const manifest = (rwp, extension) => JSON.stringify({ dependencies: { replaywebpage: rwp, extension } });
+  const lock = (rwp, extension, font) => `"replaywebpage@npm:${rwp}":\n  version: ${rwp}\n\n"extension@npm:${extension}":\n  version: ${extension}\n\n"@fontsource/ibm-plex-sans@npm:5.2.8":\n  checksum: ${font}\n`;
+  git("init", "-q");
+  for (const dir of ["static", "viewer", "src"]) mkdirSync(join(cwd, dir));
+  put("viewer/index.html", "viewer");
+  put("viewer/replay-bridge.html", "bridge");
+  put("static/upweb.css", "style");
+  put("src/extension.js", "extension");
+  put("package.json", manifest("2.5.6", "1"));
+  put("yarn.lock", lock("2.5.6", "1", "original"));
+  const base = commit();
+  assert.equal(changed("0".repeat(40), base), "true");
+  assert.equal(changed(base, base), "false");
+  put("src/extension.js", "updated extension");
+  put("package.json", manifest("2.5.6", "2"));
+  put("yarn.lock", lock("2.5.6", "2", "original"));
+  const extension = commit();
+  assert.equal(changed(base, extension), "false");
+  put("viewer/replay-bridge.html", "new bridge");
+  const bridge = commit();
+  assert.equal(changed(extension, bridge), "true");
+  put("static/upweb.css", "new style");
+  const css = commit();
+  assert.equal(changed(bridge, css), "true");
+  put("package.json", manifest("2.5.8", "2"));
+  put("yarn.lock", lock("2.5.8", "2", "original"));
+  const replay = commit();
+  assert.equal(changed(css, replay), "true");
+  put("yarn.lock", lock("2.5.8", "2", "updated font checksum"));
+  const font = commit();
+  assert.equal(changed(replay, font), "true");
+});
