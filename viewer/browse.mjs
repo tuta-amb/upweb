@@ -150,7 +150,7 @@ export async function browse(state, options) {
   if (channelView && !state.ref)
     return status("Enter a channel to browse its archives.");
   if (!options.token)
-    return status("Set an Are.na token to search. Are.na requires Premium for this feature.");
+    return status("Sign in to Are.na to search. Are.na requires Premium for this feature.");
   if (state.sort === "random" && !state.seed) state.seed = nextSeed();
   status(channelView ? "Opening channel…" : "Searching Are.na…");
   try {

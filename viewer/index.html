@@ -7,6 +7,7 @@
     <meta name="upweb-s3-proxy" content="" />
     <meta name="upweb-replay-host" content="https://sandbox-rwp-na.stag.lol/" />
     <meta name="upweb-remember-token" content="disabled" />
+    <meta name="upweb-oauth-redirect" content="https://rwp-na.stag.lol/oauth" />
     <title>rwp-na · Replay an Are.na archive</title>
     <link rel="stylesheet" href="./upweb.css" />
     <link rel="stylesheet" href="./viewer.css" />
@@ -20,7 +21,7 @@
         <a id="search-link" href="#search">Search</a>
         <a id="channel-link" href="#channel">Channel</a>
       </nav>
-      <button class="token-button" id="token-button" type="button">Set Are.na token</button>
+      <button class="token-button" id="token-button" type="button">Sign in to Are.na</button>
       <span id="archive-title" hidden></span>
       <div id="quick-open"></div>
       <div id="archive-actions" hidden>
@@ -30,18 +31,15 @@
     </header>
     <dialog id="token-dialog" aria-labelledby="token-title">
       <form id="token-form" method="dialog">
-        <h2 id="token-title">Are.na access token</h2>
-        <p id="token-help" class="muted">Use a read-only token. It stays in this tab until you reload or close it, and is sent only to the Are.na API.</p>
-        <label for="token-input">Token</label>
-        <input id="token-input" type="password" autocomplete="off" spellcheck="false"
-          aria-describedby="token-help" required />
+        <h2 id="token-title">Are.na sign-in</h2>
+        <p id="token-help" class="muted">Are.na will ask for permission to open private archives and upload from the upweb extension.</p>
         <div id="remember-option" hidden>
-          <label><input type="checkbox" id="remember-token" /> Remember token on this browser</label>
+          <label><input type="checkbox" id="remember-token" /> Remember sign-in on this browser</label>
         </div>
         <p id="token-error" role="alert" hidden></p>
         <div class="row">
-          <button type="submit" value="save">Use token</button>
-          <button class="secondary" type="button" id="token-clear" hidden>Forget token</button>
+          <button type="submit" value="save">Continue to Are.na</button>
+          <button class="secondary" type="button" id="token-clear" hidden>Sign out</button>
           <button class="secondary" type="button" id="token-cancel">Cancel</button>
         </div>
       </form>

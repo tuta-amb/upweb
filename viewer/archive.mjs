@@ -88,9 +88,9 @@ export async function openArchive(
   const r = await arenaGET(`/blocks/${id}`, { token, fetcher, signal });
   const unavailable = token
     ? "This block was not found or your token cannot access it."
-    : "This block was not found or is not public. Set a token to open private blocks.";
+    : "This block was not found or is not public. Sign in to Are.na to open private blocks.";
   if (r.status === 401 && token)
-    throw new Error("Are.na rejected the token. Set or update it to open private blocks.");
+    throw new Error("Are.na rejected this sign-in. Sign in again to open private blocks.");
   if ([401, 403, 404].includes(r.status)) throw new Error(unavailable);
   if (r.status === 429)
     throw new Error("Are.na is limiting requests. Try again in a minute.");
