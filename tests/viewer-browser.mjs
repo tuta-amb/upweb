@@ -13,20 +13,35 @@ const blockURL = `https://attachments.are.na/123/${filename}?1796987922`;
 const mirrorPath = `/arena-attachments/123/${filename}`;
 const mode = process.env.FIXTURE_CDN ?? "cdn";
 const useS3 = mode === "range";
+const split = mode === "split";
 const s3Ranges = [];
 const cdnRanges = [];
+const token = "fixture-read-only-value";
+const searches = [];
+const channelRequests = [];
+const blockRequests = [];
+const fakeBlocks = [
+  [124, "Public typography notes", "Studio Archive", "public", "#174155"],
+  [125, "Private research notebook", "Fixture account", "private", "#66395f"],
+  [126, "Web design field index", "Studio Archive", "public", "#506245"],
+  [127, "A field guide to indexes", "Lab notes", "public", "#544064"],
+].map(([id, title, name, visibility, color]) => ({
+  id, title, type: "Attachment", visibility, color,
+  created_at: "2026-12-15T13:00:00Z", user: { name },
+  metadata: { upweb_version: 1, wacz_start: capture.start, wacz_length: capture.length },
+  attachment: { url: blockURL, file_size: pdf.length, content_type: "application/pdf" },
+  image: { square: { src: `https://images.are.na/${id}/cover.svg` } },
+}));
 let capturedBlob;
 
 async function assertFullPage(page) {
-  const { header, frame, viewport, documentSize } = await page.evaluate(() => {
+  const { header, start, frame, viewport, documentSize } = await page.evaluate(() => {
     const rect = (element) => element.getBoundingClientRect().toJSON();
+    const note = document.querySelector("#replay-note");
     return {
       header: rect(document.querySelector("header")),
-      frame: rect(
-        document
-          .querySelector("replay-web-page")
-          .shadowRoot.querySelector("iframe"),
-      ),
+      start: note.hidden ? rect(document.querySelector("header")).bottom : rect(note).bottom,
+      frame: rect(document.querySelector(".replay-host") ?? document.querySelector("replay-web-page").shadowRoot.querySelector("iframe")),
       viewport: { width: innerWidth, height: innerHeight },
       documentSize: {
         width: document.documentElement.scrollWidth,
@@ -36,10 +51,10 @@ async function assertFullPage(page) {
   });
   assert.equal(frame.left, 0);
   assert.equal(frame.width, viewport.width);
-  assert.equal(frame.top, header.bottom);
+  assert.equal(frame.top, start);
   assert.equal(frame.bottom, viewport.height);
   assert.deepEqual(documentSize, viewport);
-  assert.ok(header.height <= (viewport.width <= 640 ? 96 : 44));
+  assert.ok(header.height <= (viewport.width <= 640 ? 112 : 44), `Header: ${header.height}px`);
 }
 
 const types = {
@@ -48,6 +63,15 @@ const types = {
   css: "text/css",
   woff2: "font/woff2",
 };
+const replay = createServer(async (req, res) => {
+  const path = new URL(req.url, "http://localhost").pathname;
+  const asset = path === "/" ? "index.html" : path.slice(1);
+  if (!/^(index\.html|bridge\.(js|css)|ui\.js|player\/(ui|sw)\.js)$/.test(asset)) return res.writeHead(404).end();
+  res.setHeader("Content-Type", types[asset.split(".").at(-1)]);
+  res.end(await readFile(resolve("dist/viewer-replay-host", asset)));
+});
+await new Promise((ready) => replay.listen(0, "127.0.0.1", ready));
+const replayOrigin = `http://127.0.0.1:${replay.address().port}`;
 const server = createServer(async (req, res) => {
   const path = new URL(req.url, "http://localhost").pathname;
   // Optional fixed-bucket reverse proxy fixture, not part of the published site.
@@ -67,7 +91,10 @@ const server = createServer(async (req, res) => {
       return res.writeHead(404).end();
     const asset = path.slice("/viewer/".length) || "index.html";
     let body = await readFile(resolve("dist/viewer", asset));
-    if (asset === "index.html" && mode !== "cdn") {
+    if (asset === "index.html" && split) {
+      body = body.toString().replace('name="upweb-replay-host" content=""', `name="upweb-replay-host" content="${replayOrigin}/"`);
+    }
+    if (asset === "index.html" && ["range", "failed-mirror"].includes(mode)) {
       body = body
         .toString()
         .replace(
@@ -100,6 +127,11 @@ try {
   await page.route("https://api.are.na/v3/blocks/*", async (route) => {
     const id = Number(route.request().url().split("/").at(-1));
     const headers = { "Access-Control-Allow-Origin": "*" };
+    const auth = (await route.request().allHeaders()).authorization;
+    blockRequests.push([id, auth]);
+    if (id === 125) return auth === `Bearer ${token}`
+      ? route.fulfill({ headers, json: fakeBlocks[1] })
+      : route.fulfill({ status: 404, headers });
     if (id === 404) return route.fulfill({ status: 404, headers });
     return route.fulfill({
       headers,
@@ -128,11 +160,41 @@ try {
     });
   });
   await page.route(blockURL, async (route) => {
+    assert.equal((await route.request().allHeaders()).authorization, undefined);
     cdnRanges.push(route.request().headers().range);
     return route.fulfill({
       body: pdf,
       headers: { "Access-Control-Allow-Origin": "*" },
     });
+  });
+  await page.route("https://api.are.na/v3/channels/**", async (route) => {
+    const url = new URL(route.request().url());
+    const auth = (await route.request().allHeaders()).authorization;
+    channelRequests.push([url.pathname, auth]);
+    return route.fulfill({ json: { id: 91, slug: "_-notes", title: "Private research" } });
+  });
+  await page.route("https://api.are.na/v3/search?**", async (route) => {
+    const url = new URL(route.request().url());
+    const auth = (await route.request().allHeaders()).authorization;
+    const q = url.searchParams;
+    searches.push([Object.fromEntries(q), auth]);
+    if (auth !== `Bearer ${token}`) return route.fulfill({ status: 401 });
+    const page = Number(q.get("page"));
+    const channel = q.get("channel_id");
+    const all = channel ? [fakeBlocks[1], fakeBlocks[3]] : fakeBlocks;
+    const text = q.get("query");
+    const filtered = text === "*" ? all : all.filter((b) => b.title.toLowerCase().includes(text.toLowerCase()));
+    const items = page === 1 ? filtered : fakeBlocks.slice(0, 1);
+    return route.fulfill({ json: {
+      data: [...items, { ...fakeBlocks[0], id: 777, title: "Unrelated PDF", metadata: {} }],
+      meta: { total_count: filtered.length + (channel ? 0 : 1), next_page: !channel && page === 1 ? 2 : null, prev_page: page === 2 ? 1 : null },
+    } });
+  });
+  await page.route("https://images.are.na/**", async (route) => {
+    assert.equal((await route.request().allHeaders()).authorization, undefined);
+    const id = Number(new URL(route.request().url()).pathname.split("/")[1]);
+    const { title, color } = fakeBlocks.find((block) => block.id === id);
+    await route.fulfill({ headers: { "Access-Control-Allow-Origin": "*" }, contentType: "image/svg+xml", body: `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 240 240"><rect width="240" height="240" fill="${color}"/><g fill="#ffffff" opacity=".8"><rect x="30" y="31" width="21" height="4"/><rect x="30" y="56" width="180" height="1"/><rect x="30" y="183" width="180" height="1"/><circle cx="120" cy="120" r="48" fill="none" stroke="#fff"/><path d="M50 140 L96 101 L120 130 L156 91 L190 145Z" opacity=".42"/><text x="30" y="205" font-size="9" font-family="sans-serif">${title}</text></g></svg>` });
   });
   page.on("pageerror", (error) => console.error("viewer:", error));
   page.on("console", (msg) => {
@@ -155,7 +217,7 @@ try {
     .getByLabel("Are.na block URL or ID")
     .fill("https://www.are.na/block/404");
   await page.getByRole("button", { name: "Open archive" }).click();
-  await page.getByText("This block was not found or is not public.").waitFor();
+  await page.getByText("This block was not found or is not public. Set a token to open private blocks.").waitFor();
   await page.getByLabel("Are.na block URL or ID").fill("422");
   await page.getByRole("button", { name: "Open archive" }).click();
   await page
@@ -179,7 +241,8 @@ try {
   const downloadedPath = `${fixture}/viewer-${mode}.wacz`;
   await download.saveAs(downloadedPath);
   assert.deepEqual(await readFile(downloadedPath), wacz);
-  capturedBlob = await page
+  const playerPage = split ? page.frameLocator(".replay-host") : page;
+  capturedBlob = await playerPage
     .locator("replay-web-page")
     .evaluate(async (player) => {
       const blob = await (
@@ -191,7 +254,7 @@ try {
   const expected = [
     `bytes=${capture.start}-${capture.start + capture.length - 1}`,
   ];
-  assert.deepEqual(s3Ranges, mode === "cdn" ? [] : expected);
+  assert.deepEqual(s3Ranges, ["cdn", "split"].includes(mode) ? [] : expected);
   assert.deepEqual(cdnRanges, useS3 ? [] : expected);
   const deadline = Date.now() + 15_000;
   while (
@@ -218,6 +281,24 @@ try {
       }),
     ),
   );
+  const capturedPage = page.frames().find((frame) => /mp_\//.test(frame.url()));
+  assert.ok(capturedPage, "The fixture document has a replay frame");
+  if (split) {
+    assert.equal(new URL(capturedPage.url()).origin, replayOrigin);
+    assert.equal(await page.locator(".replay-host").evaluate((frame) => frame.contentDocument), null);
+  } else {
+    assert.equal(await capturedPage.evaluate(() => self.origin), "null", "The replayed document has an opaque origin");
+  }
+  if (split) {
+    await capturedPage.waitForFunction(() => document.documentElement.dataset.fixtureScript === "loaded");
+    assert.equal(await capturedPage.evaluate(() => getComputedStyle(document.querySelector("main")).color), "rgb(16, 74, 103)");
+    assert.equal(await page.locator("#replay-note").isVisible(), false);
+  } else {
+    assert.match(await page.locator("#replay-note").innerText(), /Safe preview/);
+  }
+  await capturedPage.getByRole("link", { name: "Second page" }).click();
+  await capturedPage.getByRole("heading", { name: "Second captured page" }).waitFor();
+  if (!split) assert.equal(await capturedPage.evaluate(() => self.origin), "null");
   await assertFullPage(page);
   await page.screenshot({ path: `${fixture}/viewer-replay.png` });
   await page.setViewportSize({ width: 390, height: 640 });
@@ -225,9 +306,65 @@ try {
   await page.screenshot({ path: `${fixture}/viewer-mobile.png` });
   await page.getByLabel("Are.na block URL or ID").fill("404");
   await page.getByRole("button", { name: "Open archive" }).click();
-  await page.getByText("This block was not found or is not public.").waitFor();
+  await page.getByText("This block was not found or is not public. Set a token to open private blocks.").waitFor();
   assert.equal(await downloadLink.count(), 0);
   assert.equal(await page.locator("#download").getAttribute("href"), null);
+  if (mode === "cdn") {
+    await page.setViewportSize({ width: 1120, height: 760 });
+    await page.getByRole("link", { name: "Search", exact: true }).click();
+    await page.getByText(/Set an Are.na token to search/).waitFor();
+    assert.deepEqual(searches, []);
+    await page.getByRole("button", { name: "Set Are.na token" }).click();
+    await page.screenshot({ path: `${fixture}/viewer-token.png` });
+    await page.getByLabel("Token", { exact: true }).fill(token);
+    await page.getByRole("button", { name: "Use token" }).click();
+    await page.getByRole("link", { name: /Public typography notes/ }).waitFor();
+    assert.equal(await page.getByText("Unrelated PDF").count(), 0);
+    assert.equal(searches[0][1], `Bearer ${token}`);
+    assert.deepEqual(searches[0][0], {
+      query: "*", type: "Attachment", ext: "pdf", "metadata[upweb_version]": "1",
+      sort: "score_desc", scope: "all", page: "1", per: "24",
+    });
+    assert.equal(page.url().includes(token), false);
+    await page.waitForFunction(() => [...document.querySelectorAll(".result-cover img")].every((img) => img.complete && img.naturalWidth > 0));
+    await page.screenshot({ path: `${fixture}/viewer-search.png` });
+    await page.getByLabel("Sort", { exact: true }).selectOption("random");
+    await page.locator("#browse-form").getByRole("button", { name: "Search" }).click();
+    await page.waitForURL(/sort=random&seed=/);
+    await page.getByRole("link", { name: "Next" }).click();
+    await page.getByText("Page 2", { exact: true }).waitFor();
+    assert.equal(searches.at(-1)[0].page, "2");
+    assert.equal(searches.at(-1)[0].seed, searches.at(-2)[0].seed);
+    await page.getByRole("link", { name: "Channel", exact: true }).click();
+    await page.getByLabel("Are.na channel URL, slug, or ID").fill("https://www.are.na/fixture/_-notes");
+    await page.getByLabel("Sort", { exact: true }).selectOption("name_asc");
+    await page.locator("#browse-form").getByRole("button", { name: "Search" }).click();
+    await page.getByRole("heading", { name: "Private research", exact: true }).waitFor();
+    await page.getByRole("link", { name: /Private research notebook/ }).waitFor();
+    assert.deepEqual(channelRequests, [["/v3/channels/_-notes", `Bearer ${token}`]]);
+    assert.equal(searches.at(-1)[0].channel_id, "91");
+    assert.equal(searches.at(-1)[0].sort, "name_asc");
+    await page.setViewportSize({ width: 390, height: 700 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+    await page.waitForFunction(() => [...document.querySelectorAll(".result-cover img")].every((img) => img.complete && img.naturalWidth > 0));
+    await page.screenshot({ path: `${fixture}/viewer-channel-mobile.png` });
+    await page.getByRole("link", { name: /Private research notebook/ }).click();
+    await page.locator("#archive-title").getAttribute("title").then(async (title) => {
+      if (title !== "Private research notebook") await page.waitForFunction(() => document.querySelector("#archive-title").title === "Private research notebook");
+    });
+    assert.deepEqual(blockRequests.at(-1), [125, `Bearer ${token}`]);
+    await page.goBack();
+    await page.getByRole("heading", { name: "Private research", exact: true }).waitFor();
+    await page.getByRole("button", { name: "Update Are.na token" }).click();
+    await page.getByLabel("Token", { exact: true }).fill("fixture-invalid");
+    await page.getByRole("button", { name: "Use token" }).click();
+    await page.getByRole("link", { name: "Search", exact: true }).click();
+    await page.getByText(/Are.na rejected the token/).waitFor();
+    await page.getByRole("button", { name: "Update Are.na token" }).click();
+    await page.getByRole("button", { name: "Forget token" }).click();
+    await page.getByText(/Set an Are.na token to search/).waitFor();
+    console.log("Search, pagination, private channel, private archive, bearer scoping, and token replacement/removal passed.");
+  }
   console.log(
     `Static ReplayWeb.page: landing, two error states, URL/ID, byte-exact WACZ download, and full-page desktop/mobile replay passed (${s3Ranges.length} S3 request(s), ${cdnRanges.length} attachments.are.na request(s)).`,
   );
@@ -243,4 +380,5 @@ try {
 } finally {
   await browser.close();
   await new Promise((done) => server.close(done));
+  await new Promise((done) => replay.close(done));
 }

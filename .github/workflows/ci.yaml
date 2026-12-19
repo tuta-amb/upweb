@@ -71,7 +71,7 @@ jobs:
       - name: Test extension capture and viewer replay
         run: |
           yarn test:browser
-          for mode in cdn range failed-mirror; do
+          for mode in cdn range failed-mirror split; do
             FIXTURE_CDN="$mode" node tests/viewer-browser.mjs
           done
       - uses: actions/upload-artifact@v4
@@ -85,4 +85,10 @@ jobs:
         with:
           name: rwp-na-viewer
           path: dist/viewer/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          name: rwp-na-replay-host
+          path: dist/viewer-replay-host/
           if-no-files-found: error

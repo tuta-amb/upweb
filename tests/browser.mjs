@@ -29,12 +29,16 @@ const countColor = (page, png, rgb) =>
 const countMagenta = (page, png) => countColor(page, png, [255, 0, 255]);
 const countTopMarker = (page, png) => countColor(page, png, [0, 255, 0]);
 const server = createServer(({ url }, res) => {
+  if (url === "/replay-test.css")
+    return res.writeHead(200, { "content-type": "text/css" }).end("main { color: rgb(16, 74, 103); }");
+  if (url === "/replay-test.js")
+    return res.writeHead(200, { "content-type": "text/javascript" }).end('document.documentElement.dataset.fixtureScript = "loaded";');
   res.setHeader("content-type", "text/html; charset=utf-8");
   res.setHeader("cache-control", "no-store");
   res.end(
     url === "/second"
       ? "<title>Second page</title><h1>Second captured page</h1>"
-      : `<!doctype html><title>Readable fixture</title><meta name="viewport" content="width=device-width"><main><h1>First captured page</h1><p>Archive me, including links and page styles.</p><a href="/second">Second page</a></main>`,
+      : `<!doctype html><title>Readable fixture</title><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/replay-test.css"><script defer src="/replay-test.js"></script><main><h1>First captured page</h1><p>Archive me, including links and page styles.</p><a href="/second">Second page</a></main>`,
   );
 });
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
