@@ -98,7 +98,7 @@
     "build:ext:dev": "webpack --mode development --env extensionOnly",
     "build:viewer": "bun viewer/build.mjs",
     "test:upweb": "node --test tests/*.test.mjs",
-    "test:browser": "node tests/browser.mjs"
+    "test:browser": "node tests/browser.mjs && node tests/backup-browser.mjs"
   },
   "build": {
     "afterSign": "build/notarize.js",
