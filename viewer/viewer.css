@@ -34,11 +34,11 @@ body.loaded {
   display: none;
 }
 #quick-open {
-  flex: 0 1 28rem;
+  flex: 0 1 clamp(14rem, 26vw, 28rem);
   min-inline-size: 0;
 }
 #archive-title:not([hidden]) {
-  flex: 1;
+  flex: 1 1 8rem;
   min-inline-size: 0;
   overflow: hidden;
   white-space: nowrap;
