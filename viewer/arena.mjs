@@ -38,6 +38,12 @@ export function identifyChannel(input) {
   }
 }
 
+// Are.na resolves this owner-independent route for both a slug and a numeric ID.
+export function channelPageURL(input) {
+  const ref = identifyChannel(input);
+  return ref ? `https://www.are.na/channel/${encodeURIComponent(ref)}` : null;
+}
+
 export async function arenaGET(path, { token, fetcher = fetch, signal, onUnauthorized } = {}) {
   const url = new URL(`${API}${path}`);
   if (url.origin !== "https://api.are.na" || !url.pathname.startsWith("/v3/"))

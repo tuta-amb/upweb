@@ -1,6 +1,6 @@
 import { isID } from "../src/upweb/arena.mjs";
 import {
-  SORTS, blockPageURL, hasScope, hasSort, identifyChannel, identifyUserID, listOwnedChannels, resolveChannel, searchArchives,
+  SORTS, blockPageURL, channelPageURL, hasScope, hasSort, identifyChannel, identifyUserID, listOwnedChannels, resolveChannel, searchArchives,
 } from "./arena.mjs";
 
 const $ = (id) => document.getElementById(id);
@@ -134,7 +134,7 @@ function card(block, index) {
     arenaLink.href = arenaPage;
     arenaLink.target = "_blank";
     arenaLink.rel = "noopener noreferrer";
-    arenaLink.textContent = "Open on Are.na";
+    arenaLink.textContent = "On Are.na";
     arenaLink.setAttribute("aria-describedby", title.id);
     item.append(arenaLink);
   }
@@ -173,7 +173,16 @@ function channelRow(channel) {
   return item;
 }
 
+function showChannelLink(ref) {
+  const link = $("channel-arena");
+  const target = ref ? channelPageURL(ref) : null;
+  link.hidden = !target;
+  if (target) link.href = target;
+  else link.removeAttribute("href");
+}
+
 export function clearBrowseResults() {
+  showChannelLink();
   $("results").replaceChildren();
   $("owned-channels").replaceChildren();
 }
@@ -203,6 +212,7 @@ export async function browse(state, options) {
   $("results").hidden = ownedView;
   $("owned-channels").hidden = !ownedView;
   $("channel-field").hidden = !channelView;
+  showChannelLink(channelView ? state.ref : null);
   $("channel-ref").value = state.ref;
   $("browse-query").value = state.query;
   $("browse-user").value = state.user;

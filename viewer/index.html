@@ -30,7 +30,7 @@
       <div id="quick-open"></div>
       <div id="archive-actions" hidden>
         <span id="archive-sizes"></span>
-        <a id="archive-arena" target="_blank" rel="noopener noreferrer" aria-label="Open block on Are.na" hidden>Are.na</a>
+        <a id="archive-arena" target="_blank" rel="noopener noreferrer" hidden>On Are.na</a>
         <a id="download" aria-label="Download archive (.wacz)" hidden>
           <span class="download-long">Download archive (.wacz)</span><span class="download-short">Download .wacz</span>
         </a>
@@ -79,7 +79,10 @@
         </form>
       </div>
       <section id="browse" aria-labelledby="browse-title" hidden>
-        <h1 id="browse-title">Search archives</h1>
+        <div class="browse-heading">
+          <h1 id="browse-title">Search archives</h1>
+          <a id="channel-arena" target="_blank" rel="noopener noreferrer" aria-describedby="browse-title" hidden>On Are.na</a>
+        </div>
         <p id="browse-note" class="muted browse-note">Only upweb PDFs with web archives.</p>
         <form id="browse-form">
           <div id="channel-field" hidden>

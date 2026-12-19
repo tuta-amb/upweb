@@ -148,7 +148,7 @@ try {
     assert.equal(headers.referer, undefined);
     return route.fulfill({ contentType: "text/html", body: "<title>Are.na fixture block</title>" });
   });
-  const blockLink = page.getByRole("link", { name: "Open block on Are.na" });
+  const blockLink = page.locator("#archive-actions").getByRole("link", { name: "On Are.na", exact: true });
   async function checkAreNaBlock(link, id, { open = false } = {}) {
     await link.waitFor();
     const href = `https://www.are.na/block/${id}`;
@@ -386,8 +386,18 @@ try {
   assert.equal(await page.locator("#download").getAttribute("href"), null);
   if (mode === "cdn") {
     await page.setViewportSize({ width: 1120, height: 760 });
+    const channelLink = page.locator(".browse-heading").getByRole("link", { name: "On Are.na", exact: true });
+    await page.goto(`${origin}#channel?ref=_-notes`);
+    await page.getByText(/Sign in to Are.na to search/).waitFor();
+    await channelLink.waitFor();
+    assert.equal(await channelLink.getAttribute("href"), "https://www.are.na/channel/_-notes");
+    assert.equal(await channelLink.getAttribute("target"), "_blank");
+    assert.equal(await channelLink.getAttribute("rel"), "noopener noreferrer");
+    assert.equal(await page.locator("#results li").count(), 0);
     await page.getByRole("link", { name: "Search", exact: true }).click();
     await page.getByText(/Sign in to Are.na to search/).waitFor();
+    assert.equal(await channelLink.count(), 0);
+    assert.equal(await page.locator("#channel-arena").getAttribute("href"), null);
     assert.deepEqual(searches, []);
     await signIn.click();
     assert.equal(await page.getByRole("checkbox", { name: /Remember sign-in/ }).isVisible(), false);
@@ -403,7 +413,7 @@ try {
     await page.getByRole("link", { name: /Public typography notes/ }).waitFor();
     const searchCard = page.locator("#results li").filter({ hasText: "Public typography notes" });
     assert.equal(await searchCard.locator(".result-card").getAttribute("href"), "#124");
-    await checkAreNaBlock(searchCard.getByRole("link", { name: "Open on Are.na" }), 124, { open: true });
+    await checkAreNaBlock(searchCard.getByRole("link", { name: "On Are.na", exact: true }), 124, { open: true });
     assert.equal(await page.getByText("Unrelated PDF").count(), 0);
     assert.equal(searches[0][1], `Bearer ${token}`);
     assert.deepEqual(searches[0][0], {
@@ -428,9 +438,10 @@ try {
     await page.locator("#browse-form").getByRole("button", { name: "Search" }).click();
     await page.getByRole("heading", { name: "Private research", exact: true }).waitFor();
     await page.getByRole("link", { name: /Private research notebook/ }).waitFor();
+    assert.equal(await channelLink.getAttribute("href"), "https://www.are.na/channel/_-notes");
     const channelCard = page.locator("#results li").filter({ hasText: "Private research notebook" });
     assert.equal(await channelCard.locator(".result-card").getAttribute("href"), "#125");
-    await checkAreNaBlock(channelCard.getByRole("link", { name: "Open on Are.na" }), 125);
+    await checkAreNaBlock(channelCard.getByRole("link", { name: "On Are.na", exact: true }), 125);
     assert.deepEqual(channelRequests, [["/v3/channels/_-notes", `Bearer ${token}`]]);
     assert.equal(searches.at(-1)[0].channel_id, "91");
     assert.equal(searches.at(-1)[0].sort, "name_asc");
@@ -443,6 +454,11 @@ try {
     assert.equal(searches.at(-1)[0].user_id, "31");
     assert.equal(searches.at(-1)[0].channel_id, "91");
     assert.equal(channelRequests.length, 1, "numeric channel ID skips the metadata request");
+    assert.equal(await channelLink.getAttribute("href"), "https://www.are.na/channel/91");
+    await page.getByLabel("Search terms").fill("No matching capture");
+    await page.locator("#browse-form").getByRole("button", { name: "Search" }).click();
+    await page.getByText("No upweb archives found on this page.").waitFor();
+    assert.equal(await channelLink.getAttribute("href"), "https://www.are.na/channel/91");
     await account.waitFor();
     await page.waitForFunction(() => document.querySelector("#token-avatar").naturalWidth === 20);
     assert.equal(await page.getByText("not-for-ui@example.test").count(), 0);

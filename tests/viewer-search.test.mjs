@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { blockPageURL, currentProfile, identifyChannel, identifyUserID, listOwnedChannels, resolveChannel, searchArchives } from "../viewer/arena.mjs";
+import { blockPageURL, channelPageURL, currentProfile, identifyChannel, identifyUserID, listOwnedChannels, resolveChannel, searchArchives } from "../viewer/arena.mjs";
 import { openArchive } from "../viewer/archive.mjs";
 
 const capture = {
@@ -25,6 +25,14 @@ test("channel input accepts IDs, leading separators, and Are.na channel links on
   assert.equal(identifyChannel("https://are.na.example/user/slug"), null);
   assert.equal(identifyChannel("https://user:pass@are.na/user/slug"), null);
   assert.equal(identifyChannel("https://are.na/user/not%2Fa-slug"), null);
+});
+
+test("Are.na channel links use the owner-independent web route and only valid channel refs", () => {
+  assert.equal(channelPageURL("fixture-_-notes"), "https://www.are.na/channel/fixture-_-notes");
+  assert.equal(channelPageURL("90"), "https://www.are.na/channel/90");
+  assert.equal(channelPageURL("https://are.na/owner/_-notes?sort=recent"), "https://www.are.na/channel/_-notes");
+  for (const invalid of ["", "javascript:alert(1)", "https://example.test/user/_-notes", "https://www.are.na/block/901", "https://www.are.na/user/not%2Fa-slug"])
+    assert.equal(channelPageURL(invalid), null);
 });
 
 test("channel details are separate from the filtered v3 contents search", async () => {

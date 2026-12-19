@@ -169,6 +169,17 @@ header a:focus-visible, .token-button:focus-visible { outline-color: #78a9ff; }
 }
 #token-dialog::backdrop { background: rgb(0 0 0 / 55%); }
 #browse { border: 0; padding: 0; margin: 4px 0 0; }
+.browse-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.browse-heading h1 { min-inline-size: 0; margin: 0; overflow-wrap: anywhere; }
+#channel-arena:not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 32px;
+  padding-inline: 8px;
+  border: 1px solid var(--line);
+  white-space: nowrap;
+}
+#channel-arena:hover { background: var(--layer); }
 .browse-note { margin-block-end: 0; }
 #channel-field { max-inline-size: 48rem; }
 .browse-controls {
