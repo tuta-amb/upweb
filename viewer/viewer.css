@@ -54,7 +54,7 @@ body.loaded {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-#download:not([hidden]) {
+#download:not([hidden]), #archive-arena:not([hidden]) {
   display: inline-flex;
   align-items: center;
   flex: none;
@@ -64,12 +64,14 @@ body.loaded {
   color: #f4f4f4;
   text-decoration: none;
 }
-#download:hover {
+#download:hover, #archive-arena:hover {
   background: #393939;
 }
-#download:focus-visible {
+#download:focus-visible, #archive-arena:focus-visible {
   outline-color: #78a9ff;
 }
+#download span { color: inherit; font-size: inherit; }
+#download .download-short { display: none; }
 .loaded #open label,
 .loaded #state:not([data-error]) {
   position: absolute;
@@ -201,13 +203,24 @@ header a:focus-visible, .token-button:focus-visible { outline-color: #78a9ff; }
 .result-card {
   display: grid;
   grid-template-rows: auto 1fr;
-  block-size: 100%;
   color: var(--fg);
   text-decoration: none;
+}
+.results > li {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  min-inline-size: 0;
   background: var(--layer);
   border: 1px solid color-mix(in srgb, var(--line) 38%, transparent);
 }
-.result-card:hover { border-color: var(--link); }
+.results > li:hover { border-color: var(--link); }
+.result-arena {
+  display: block;
+  padding: 5px 8px;
+  border-block-start: 1px solid color-mix(in srgb, var(--line) 38%, transparent);
+  font-size: 12px;
+}
+.result-arena:hover { background: var(--bg); }
 .result-cover {
   display: grid;
   position: relative;
@@ -265,10 +278,13 @@ header a:focus-visible, .token-button:focus-visible { outline-color: #78a9ff; }
   .loaded #archive-actions:not([hidden]) {
     flex: 1 1 100%;
     flex-direction: row;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
   }
-  .loaded #archive-actions #download { min-block-size: 28px; }
+  #download:not([hidden]), #archive-arena:not([hidden]) { min-block-size: 28px; }
+  #download .download-long { display: none; }
+  #download .download-short { display: inline; }
 }
 
 #replay-note { min-block-size: 22px; margin: 0; padding: 2px 8px; background: var(--layer); color: var(--muted); font-size: 12px; }

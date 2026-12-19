@@ -1,6 +1,7 @@
 import { API, isChannelRef, isID } from "../src/upweb/arena.mjs";
 
 const arenaHosts = new Set(["are.na", "www.are.na"]);
+export const blockPageURL = (id) => isID(id) ? `https://www.are.na/block/${id}` : null;
 const avatarHosts = new Set([
   "static.avatars.are.na", "images.are.na", "d2w9rnfcy7mm78.cloudfront.net",
 ]);

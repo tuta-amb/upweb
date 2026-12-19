@@ -1,6 +1,6 @@
 import { isID } from "../src/upweb/arena.mjs";
 import {
-  SORTS, hasScope, hasSort, identifyChannel, identifyUserID, listOwnedChannels, resolveChannel, searchArchives,
+  SORTS, blockPageURL, hasScope, hasSort, identifyChannel, identifyUserID, listOwnedChannels, resolveChannel, searchArchives,
 } from "./arena.mjs";
 
 const $ = (id) => document.getElementById(id);
@@ -90,7 +90,7 @@ function coverURL(block) {
   return null;
 }
 
-function card(block) {
+function card(block, index) {
   const item = document.createElement("li");
   const link = document.createElement("a");
   link.href = `#${block.id}`;
@@ -116,6 +116,7 @@ function card(block) {
   const label = document.createElement("span");
   label.className = "result-label";
   const title = document.createElement("strong");
+  title.id = `result-title-${index}`;
   title.textContent = block.title || block.attachment.filename || `Block ${block.id}`;
   title.title = title.textContent;
   const details = document.createElement("small");
@@ -126,6 +127,17 @@ function card(block) {
   label.append(title, details);
   link.append(cover, label);
   item.append(link);
+  const arenaPage = blockPageURL(block.id);
+  if (arenaPage) {
+    const arenaLink = document.createElement("a");
+    arenaLink.className = "result-arena";
+    arenaLink.href = arenaPage;
+    arenaLink.target = "_blank";
+    arenaLink.rel = "noopener noreferrer";
+    arenaLink.textContent = "Open on Are.na";
+    arenaLink.setAttribute("aria-describedby", title.id);
+    item.append(arenaLink);
+  }
   return item;
 }
 

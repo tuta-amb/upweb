@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { currentProfile, identifyChannel, identifyUserID, listOwnedChannels, resolveChannel, searchArchives } from "../viewer/arena.mjs";
+import { blockPageURL, currentProfile, identifyChannel, identifyUserID, listOwnedChannels, resolveChannel, searchArchives } from "../viewer/arena.mjs";
 import { openArchive } from "../viewer/archive.mjs";
 
 const capture = {
@@ -8,6 +8,14 @@ const capture = {
   attachment: { url: "https://attachments.are.na/123/fixture.pdf?signature=fixture", content_type: "application/pdf" },
   metadata: { upweb_version: 1, wacz_start: 5, wacz_length: 4 },
 };
+
+test("Are.na block links are canonical, HTTPS, and numeric-ID only", () => {
+  assert.equal(blockPageURL(123), "https://www.are.na/block/123");
+  assert.equal(blockPageURL("125"), "https://www.are.na/block/125");
+  for (const invalid of [undefined, "0", "0123", "123?token=secret", "https://example.test/123"]) {
+    assert.equal(blockPageURL(invalid), null);
+  }
+});
 
 test("channel input accepts IDs, leading separators, and Are.na channel links only", () => {
   assert.equal(identifyChannel("901"), "901");

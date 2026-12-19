@@ -2,7 +2,7 @@ import { beginOAuth, consumeCallback, exchangeCode, SAVED_KEY, validToken } from
 import { SITE_SESSION, SESSION_CHANGED, SESSION_SYNCED, readSession } from "./remembered.mjs";
 import { credentialID } from "../src/upweb/credential.mjs";
 import { openArchive } from "./archive.mjs";
-import { currentProfile } from "./arena.mjs";
+import { blockPageURL, currentProfile } from "./arena.mjs";
 import { browse, browseState, clearBrowseResults } from "./browse.mjs";
 import { bridgeURL, mountCrossOrigin, mountReplay } from "./replay.mjs";
 import { legacyReplayIssue } from "./legacy-replay.mjs";
@@ -305,7 +305,7 @@ function status(message, error = false) {
   $("state").toggleAttribute("data-error", error);
 }
 
-function setReplayMode(title) {
+function setReplayMode(title, id) {
   const loaded = title !== undefined;
   document.body.classList.toggle("loaded", loaded);
   $("archive-actions").hidden = !loaded;
@@ -313,6 +313,11 @@ function setReplayMode(title) {
   const archiveTitle = $("archive-title");
   archiveTitle.hidden = !loaded;
   archiveTitle.textContent = archiveTitle.title = title ?? "";
+  const arenaLink = $("archive-arena");
+  const arenaPage = loaded ? blockPageURL(id) : null;
+  arenaLink.hidden = !arenaPage;
+  if (arenaPage) arenaLink.href = arenaPage;
+  else arenaLink.removeAttribute("href");
   const form = $("open");
   const destination = $(loaded ? "quick-open" : "landing-open");
   if (form.parentElement !== destination) {
@@ -367,7 +372,7 @@ async function load() {
     download.href = objectURL;
     download.download = `upweb-${hash}.wacz`;
     download.hidden = false;
-    setReplayMode(title);
+    setReplayMode(title, hash);
     status(title);
     if (host) {
       await mountCrossOrigin($("replay"), host, { archive, source, signal: request.signal });

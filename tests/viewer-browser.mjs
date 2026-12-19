@@ -142,6 +142,27 @@ try {
   const continueToAreNa = page.getByRole("button", { name: "Continue to Are.na" });
   const account = page.getByRole("button", { name: /^Are.na account: @fixture-viewer$/ });
   const signOut = page.getByRole("button", { name: "Sign out" });
+  await page.context().route("https://www.are.na/block/*", async (route) => {
+    const headers = await route.request().allHeaders();
+    assert.equal(headers.authorization, undefined);
+    assert.equal(headers.referer, undefined);
+    return route.fulfill({ contentType: "text/html", body: "<title>Are.na fixture block</title>" });
+  });
+  const blockLink = page.getByRole("link", { name: "Open block on Are.na" });
+  async function checkAreNaBlock(link, id, { open = false } = {}) {
+    await link.waitFor();
+    const href = `https://www.are.na/block/${id}`;
+    assert.equal(await link.getAttribute("href"), href);
+    assert.equal(await link.getAttribute("target"), "_blank");
+    assert.equal(await link.getAttribute("rel"), "noopener noreferrer");
+    if (!open) return;
+    const oldURL = page.url();
+    const [tab] = await Promise.all([page.waitForEvent("popup"), link.click()]);
+    await tab.waitForURL(href);
+    assert.equal(await tab.evaluate(() => window.opener), null);
+    assert.equal(page.url(), oldURL, "Opening Are.na does not navigate the viewer");
+    await tab.close();
+  }
   await page.route("https://api.are.na/v3/blocks/*", async (route) => {
     const id = Number(route.request().url().split("/").at(-1));
     const headers = { "Access-Control-Allow-Origin": "*" };
@@ -257,6 +278,8 @@ try {
     name: "Download archive (.wacz)",
   });
   assert.equal(await downloadLink.count(), 0);
+  assert.equal(await blockLink.count(), 0);
+  assert.equal(await page.locator("#archive-arena").getAttribute("href"), null);
   await page.screenshot({ path: `${fixture}/viewer-landing.png` });
   await page
     .getByLabel("Are.na block URL or ID")
@@ -271,6 +294,7 @@ try {
   await page.getByLabel("Are.na block URL or ID").fill("123");
   await page.getByRole("button", { name: "Open archive" }).click();
   await page.getByText("Fixture archive", { exact: true }).first().waitFor();
+  await checkAreNaBlock(blockLink, 123, { open: mode === "cdn" });
   const sizes = page.locator("#archive-sizes");
   const sizeUnit = (bytes) => bytes < 1_000 ? "B" : bytes < 1_000_000 ? "kB" : "MB";
   assert.match(
@@ -357,6 +381,8 @@ try {
   await page.getByRole("button", { name: "Open archive" }).click();
   await page.getByText("This block was not found or is not public. Sign in to Are.na to open private blocks.").waitFor();
   assert.equal(await downloadLink.count(), 0);
+  assert.equal(await blockLink.count(), 0);
+  assert.equal(await page.locator("#archive-arena").getAttribute("href"), null);
   assert.equal(await page.locator("#download").getAttribute("href"), null);
   if (mode === "cdn") {
     await page.setViewportSize({ width: 1120, height: 760 });
@@ -375,6 +401,9 @@ try {
     oauth.mismatch = false;
     await continueToAreNa.click();
     await page.getByRole("link", { name: /Public typography notes/ }).waitFor();
+    const searchCard = page.locator("#results li").filter({ hasText: "Public typography notes" });
+    assert.equal(await searchCard.locator(".result-card").getAttribute("href"), "#124");
+    await checkAreNaBlock(searchCard.getByRole("link", { name: "Open on Are.na" }), 124, { open: true });
     assert.equal(await page.getByText("Unrelated PDF").count(), 0);
     assert.equal(searches[0][1], `Bearer ${token}`);
     assert.deepEqual(searches[0][0], {
@@ -399,6 +428,9 @@ try {
     await page.locator("#browse-form").getByRole("button", { name: "Search" }).click();
     await page.getByRole("heading", { name: "Private research", exact: true }).waitFor();
     await page.getByRole("link", { name: /Private research notebook/ }).waitFor();
+    const channelCard = page.locator("#results li").filter({ hasText: "Private research notebook" });
+    assert.equal(await channelCard.locator(".result-card").getAttribute("href"), "#125");
+    await checkAreNaBlock(channelCard.getByRole("link", { name: "Open on Are.na" }), 125);
     assert.deepEqual(channelRequests, [["/v3/channels/_-notes", `Bearer ${token}`]]);
     assert.equal(searches.at(-1)[0].channel_id, "91");
     assert.equal(searches.at(-1)[0].sort, "name_asc");
@@ -436,6 +468,7 @@ try {
       if (title !== "Private research notebook") await page.waitForFunction(() => document.querySelector("#archive-title").title === "Private research notebook");
     });
     assert.deepEqual(blockRequests.at(-1), [125, `Bearer ${token}`]);
+    await checkAreNaBlock(blockLink, 125);
     await page.goBack();
     await page.getByRole("heading", { name: "Private research", exact: true }).waitFor();
     await account.click();
