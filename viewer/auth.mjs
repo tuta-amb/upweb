@@ -6,11 +6,11 @@ const urlSafe = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-
 const nonce = () => urlSafe(crypto.getRandomValues(new Uint8Array(32)));
 export const validToken = (token) => typeof token === "string" && /^[A-Za-z\d._~+/-]{1,2046}={0,2}$/.test(token);
 
-export async function beginOAuth(redirect, remember, returnHash) {
+export async function beginOAuth(redirect, remember, returnHash, revision) {
   const state = nonce();
   const verifier = nonce();
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
-  sessionStorage.setItem(TX_KEY, JSON.stringify({ state, verifier, remember, returnHash, expires: Date.now() + MAX_AGE }));
+  sessionStorage.setItem(TX_KEY, JSON.stringify({ state, verifier, remember, returnHash, revision, expires: Date.now() + MAX_AGE }));
   const url = new URL("https://www.are.na/oauth/authorize");
   url.search = new URLSearchParams({
     client_id: CLIENT_ID,
@@ -50,7 +50,7 @@ export function consumeCallback(redirect) {
   const code = params.get("code");
   if (!code || params.getAll("code").length !== 1 || code.length > 2048)
     return { error: "Are.na did not return a valid sign-in code. Try again." };
-  return { code, verifier: pending.verifier, remember: pending.remember === true };
+  return { code, verifier: pending.verifier, remember: pending.remember === true, revision: pending.revision };
 }
 
 export async function exchangeCode(redirect, { code, verifier }) {

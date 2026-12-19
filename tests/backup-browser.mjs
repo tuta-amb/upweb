@@ -8,6 +8,8 @@ import { resolve } from "node:path";
 import { chromium } from "playwright-core";
 import { REPLAY } from "../src/upweb/arena.mjs";
 import { BACKUP_KEY } from "../src/upweb/backup.mjs";
+import { EXT_SESSION, SITE_SESSION } from "../viewer/remembered.mjs";
+import { credentialID } from "../src/upweb/credential.mjs";
 import { SAVED_KEY, TX_KEY } from "../viewer/auth.mjs";
 import { mockOAuth } from "./oauth-fixture.mjs";
 
@@ -56,17 +58,22 @@ const spki = createHash("sha256")
 let viewerLoads = 0;
 let viewerOffline = false;
 let serveOAuthViewer = false;
+let allowRemember = true;
 const server = createServer(
   { key: await readFile(key), cert: await readFile(cert) },
   async (req, res) => {
     if (req.url === "/") viewerLoads++;
     if (viewerOffline) return req.socket.destroy();
+    if (req.url === "/auth-storage-check")
+      return res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" }).end("<title>Storage inspection</title>");
     if (serveOAuthViewer) {
       const path = new URL(req.url, REPLAY).pathname;
       const asset = ["/", "/oauth"].includes(path) ? "index.html" : path.slice(1);
       if (!/^(index\.html|app\.js|viewer\.css|upweb\.css|isolated-replay\/ui\.js|fonts\/[\w.-]+\.woff2)$/.test(asset))
         return res.writeHead(404).end();
       let body = await readFile(resolve("dist/viewer", asset));
+      if (asset === "index.html" && !allowRemember)
+        body = body.toString().replace('name="upweb-remember-token" content="enabled"', 'name="upweb-remember-token" content="disabled"');
       const mime = { html: "text/html", js: "text/javascript", css: "text/css", woff2: "font/woff2" };
       return res.writeHead(200, { "content-type": mime[asset.split(".").at(-1)], "cache-control": "no-store" }).end(body);
     }
@@ -275,11 +282,25 @@ try {
   );
   serveOAuthViewer = true;
   const oauthToken = "fixture-upload-oauth-token";
-  await mockOAuth(ctx, `${REPLAY}oauth`, oauthToken);
-  await ctx.route("https://api.are.na/v3/me", async (route) => {
-    assert.equal((await route.request().allHeaders()).authorization, `Bearer ${oauthToken}`);
+  let activeToken = oauthToken;
+  let rejectInViewer = false;
+  const mockProfile = (context) => context.route("https://api.are.na/v3/me", async (route) => {
+    const bearer = (await route.request().allHeaders()).authorization;
+    assert.equal(bearer, `Bearer ${activeToken}`);
+    if (rejectInViewer) return route.fulfill({ status: 401 });
     return route.fulfill({ json: { id: 31, username: "fixture-backup" } });
   });
+  await mockOAuth(ctx, `${REPLAY}oauth`, oauthToken);
+  await mockProfile(ctx);
+  const mirrored = (worker) => worker.evaluate(async (key) => (await chrome.storage.local.get(key))[key], EXT_SESSION);
+  const siteRecord = (page) => page.evaluate((key) => JSON.parse(localStorage.getItem(key)), SITE_SESSION);
+  const awaitMirror = async (worker, expected) => {
+    for (let i = 0; i < 60; i++) {
+      if ((await mirrored(worker))?.token === expected) return;
+      await new Promise((done) => setTimeout(done, 100));
+    }
+    assert.equal((await mirrored(worker))?.token, expected);
+  };
   const extensionAuth = (page, action) => page.evaluate(
     (upwebAuth) => chrome.runtime.sendMessage({ upwebAuth }), action,
   );
@@ -290,6 +311,8 @@ try {
   await check.getByRole("button", { name: "Are.na account: @fixture-backup" }).waitFor();
   assert.equal(await getToken(after), oauthToken, "viewer sign-in is picked up by the extension");
   assert.deepEqual(await check.evaluate(([saved, tx]) => [localStorage.getItem(saved), sessionStorage.getItem(tx)], [SAVED_KEY, TX_KEY]), [null, null]);
+  assert.equal((await siteRecord(check)).kind, "clear", "unchecked sign-in stores no bearer");
+  await awaitMirror(second.worker, undefined);
   await check.reload();
   await check.getByRole("button", { name: "Sign in to Are.na" }).waitFor();
   assert.equal(await getToken(after), undefined, "unchecked sign-in ends on tab reload");
@@ -304,6 +327,8 @@ try {
   await fromExtension.getByRole("checkbox", { name: /Remember sign-in/ }).check();
   await fromExtension.getByRole("button", { name: "Continue to Are.na" }).click();
   await fromExtension.getByRole("button", { name: "Are.na account: @fixture-backup" }).waitFor();
+  await awaitMirror(second.worker, oauthToken);
+  assert.equal((await siteRecord(fromExtension)).token, oauthToken);
   const otherViewer = await ctx.newPage();
   await otherViewer.goto(REPLAY);
   await otherViewer.getByRole("button", { name: "Are.na account: @fixture-backup" }).waitFor();
@@ -316,20 +341,47 @@ try {
   const third = await install();
   const reinstalled = await controls(third);
   assert.equal(await getToken(reinstalled, "read-saved"), oauthToken, "remembered sign-in works after a literal reinstall with no viewer tab open");
-  for (const area of ["local", "sync", "session"]) {
+  assert.equal((await mirrored(third.worker))?.token, oauthToken, "the reinstall recopies the opted-in credential");
+  for (const area of ["sync", "session"]) {
     const prefs = await third.worker.evaluate((kind) => chrome.storage[kind].get(null), area);
     assert.equal(JSON.stringify(prefs).includes(oauthToken), false);
   }
+  const firstCopy = await ctx.newPage();
+  await firstCopy.goto(`${REPLAY}auth-storage-check`);
+  assert.equal((await siteRecord(firstCopy)).token, oauthToken);
+  await firstCopy.evaluate((key) => localStorage.removeItem(key), SITE_SESSION);
+  allowRemember = false;
+  assert.equal(await getToken(reinstalled, "read-saved"), undefined, "extension copy cannot bypass the viewer gate");
+  assert.equal(await siteRecord(firstCopy), null);
+  allowRemember = true;
+  assert.equal(await getToken(reinstalled, "read-saved"), oauthToken, "site is restored once the isolation gate is available");
+  assert.equal((await siteRecord(firstCopy)).token, oauthToken);
+  await firstCopy.close();
   const signOut = await ctx.newPage();
   await signOut.goto(REPLAY);
   await signOut.getByRole("button", { name: "Are.na account: @fixture-backup" }).click();
   await signOut.getByRole("button", { name: "Sign out" }).click();
+  await signOut.getByRole("dialog").waitFor({ state: "hidden" });
   assert.equal(await getToken(reinstalled), undefined, "viewer sign-out clears extension access");
   assert.equal(await getToken(reinstalled, "read-saved"), undefined);
+  assert.equal((await siteRecord(signOut)).kind, "clear");
+  assert.equal((await mirrored(third.worker)).kind, "clear");
+  await signOut.evaluate((key) => localStorage.removeItem(key), SITE_SESSION);
+  assert.equal(await getToken(reinstalled, "read-saved"), undefined, "site clearing does not undo sign-out");
   await signOut.getByRole("button", { name: "Sign in to Are.na" }).click();
   await signOut.getByRole("checkbox", { name: /Remember sign-in/ }).check();
   await signOut.getByRole("button", { name: "Continue to Are.na" }).click();
   await signOut.getByRole("button", { name: "Are.na account: @fixture-backup" }).waitFor();
+  // Switch accounts, then deliver a delayed 401 for the actual old bearer.
+  activeToken = "fixture-replacement-account-token";
+  await mockOAuth(ctx, `${REPLAY}oauth`, activeToken);
+  await signOut.getByRole("button", { name: "Are.na account: @fixture-backup" }).click();
+  await signOut.getByRole("checkbox", { name: /Remember sign-in/ }).check();
+  await signOut.getByRole("button", { name: "Continue to Are.na" }).click();
+  await awaitMirror(third.worker, activeToken);
+  await reinstalled.evaluate(async (credential) => chrome.runtime.sendMessage({ upwebAuth: "rejected", credential }),
+    await credentialID(oauthToken));
+  assert.equal(await getToken(reinstalled), activeToken, "a delayed 401 does not clear a newer sign-in");
   await reinstalled.locator("#results").evaluate((el) => { el.hidden = false; });
   await reinstalled.evaluate(() => {
     const original = window.fetch.bind(window);
@@ -343,6 +395,26 @@ try {
   assert.equal(await getToken(reinstalled), undefined, "a revoked grant clears both sides");
   await signOut.close();
   assert.equal(await getToken(reinstalled, "read-saved"), undefined);
+  assert.equal((await mirrored(third.worker))?.token, undefined);
+
+  // Test a 401 raised by the viewer separately using a fresh OAuth fixture.
+  activeToken = "fixture-viewer-rejected-token";
+  await mockOAuth(ctx, `${REPLAY}oauth`, activeToken);
+  const fresh = await ctx.newPage();
+  await fresh.goto(REPLAY);
+  await fresh.getByRole("button", { name: "Sign in to Are.na" }).click();
+  await fresh.getByRole("checkbox", { name: /Remember sign-in/ }).check();
+  await fresh.getByRole("button", { name: "Continue to Are.na" }).click();
+  await fresh.getByRole("button", { name: "Are.na account: @fixture-backup" }).waitFor();
+  await awaitMirror(third.worker, activeToken);
+  rejectInViewer = true;
+  await fresh.reload();
+  await fresh.getByText(/Are.na rejected this sign-in/).waitFor();
+  await awaitMirror(third.worker, undefined);
+  assert.equal((await siteRecord(fresh)).kind, "clear");
+  assert.equal(await getToken(reinstalled, "read-saved"), undefined);
+  rejectInViewer = false;
+
   console.log("oauth: origin pinning, both sign-in directions, tab-only reload, real reinstall, sign-out, and rejected grant passed");
 } finally {
   await ctx?.close();

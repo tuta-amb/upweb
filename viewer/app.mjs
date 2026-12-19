@@ -1,4 +1,5 @@
 import { beginOAuth, consumeCallback, exchangeCode, SAVED_KEY, validToken } from "./auth.mjs";
+import { SITE_SESSION, SESSION_CHANGED, SESSION_SYNCED, readSession } from "./remembered.mjs";
 import { credentialID } from "../src/upweb/credential.mjs";
 import { openArchive } from "./archive.mjs";
 import { currentProfile } from "./arena.mjs";
@@ -20,7 +21,7 @@ const canSignIn = topLevel && isSecureContext && redirect && new URL(redirect).o
 const tokenDialog = $("token-dialog");
 const remember = $("remember-token");
 let active, objectURL, accountCheck, token = "", canRemember = false, remembered = false;
-let rememberIssue = "", rememberWriteFailed = false;
+let rememberIssue = "", rememberWriteFailed = false, revision;
 // Broadcast session invalidation only, never OAuth credentials.
 const accounts = topLevel && typeof BroadcastChannel === "function" ? new BroadcastChannel("upweb.oauth.account") : null;
 const callback = canSignIn ? consumeCallback(redirect) : undefined;
@@ -61,7 +62,7 @@ function tokenControls() {
     : token ? remembered ? "Remembered on this browser." : "Tab only. To stay signed in, check Remember sign-in and sign in again." : "");
   storageStatus.hidden = !storageStatus.textContent;
   $("token-help").textContent = "Are.na will ask for permission to open private archives and upload from the upweb extension. " + (canRemember
-    ? "Without asking this browser to remember you, sign-in ends when you reload or close this tab."
+    ? "Remember sign-in keeps a local copy on this site and in upweb if it is installed. Otherwise, sign-in ends when you reload or close this tab."
     : "Sign-in ends when you reload or close this tab.");
 }
 
@@ -94,11 +95,40 @@ function checkProfile() {
   return check.promise;
 }
 
-function persisted() {
-  try {
-    const saved = canRemember ? localStorage.getItem(SAVED_KEY) : null;
-    return validToken(saved) ? saved : "";
-  } catch { return ""; }
+const canShareSaved = () => canRemember && !navigator.serviceWorker.controller;
+const updateSession = (update) => navigator.locks
+  ? navigator.locks.request(SITE_SESSION, update)
+  : Promise.resolve().then(update);
+
+function storedSession() {
+  const raw = localStorage.getItem(SITE_SESSION);
+  if (!raw) return null;
+  return readSession(JSON.parse(raw));
+}
+
+function writeSession(record) {
+  localStorage.setItem(SITE_SESSION, JSON.stringify(record));
+  localStorage.removeItem(SAVED_KEY);
+  return record;
+}
+
+function notifyExtension(wait = false) {
+  const id = crypto.randomUUID();
+  if (!wait) {
+    window.dispatchEvent(new CustomEvent(SESSION_CHANGED, { detail: id }));
+    return;
+  }
+  return new Promise((resolve) => {
+    function finish() {
+      clearTimeout(timeout);
+      window.removeEventListener(SESSION_SYNCED, onSynced);
+      resolve();
+    }
+    const onSynced = (event) => { if (event.detail === id) finish(); };
+    const timeout = setTimeout(finish, 2000);
+    window.addEventListener(SESSION_SYNCED, onSynced);
+    window.dispatchEvent(new CustomEvent(SESSION_CHANGED, { detail: id }));
+  });
 }
 
 async function initRemember() {
@@ -115,46 +145,74 @@ async function initRemember() {
   try {
     rememberIssue = await legacyReplayIssue(navigator.serviceWorker, location.href);
     if (rememberIssue) return;
-    const stored = localStorage.getItem(SAVED_KEY);
+    const record = await updateSession(() => {
+      const current = storedSession();
+      const old = localStorage.getItem(SAVED_KEY);
+      // Migration is allowed only after the same isolation check as a fresh opt-in.
+      if (!current && validToken(old) && !navigator.serviceWorker.controller)
+        return writeSession({ kind: "saved", id: crypto.randomUUID(), token: old });
+      return current;
+    });
     canRemember = true;
-    token = validToken(stored) ? stored : "";
+    revision = record?.id;
+    token = record?.kind === "saved" ? record.token : "";
     remembered = Boolean(token);
   } catch {
     rememberIssue = "This browser blocked access to the storage needed to remember sign-in.";
   }
 }
 
+function announceStoredChange() {
+  accounts?.postMessage("refresh");
+  if (canShareSaved()) notifyExtension();
+}
+
 function applyToken(value, save = false) {
   rememberWriteFailed = false;
-  if (canRemember) {
+  if (canShareSaved()) {
     try {
-      if (save) localStorage.setItem(SAVED_KEY, value);
-      else localStorage.removeItem(SAVED_KEY);
+      const record = writeSession(save
+        ? { kind: "saved", id: crypto.randomUUID(), token: value }
+        : { kind: "clear", id: crypto.randomUUID() });
+      revision = record.id;
     } catch {
-      if (!value) throw new Error("Could not delete the remembered sign-in. Clear this site's browser data to sign out.");
-      rememberWriteFailed = save;
+      if (!value || !save) throw new Error("Could not delete the remembered sign-in. Clear this site's browser data to sign out.");
+      rememberWriteFailed = true;
       save = false;
     }
-  }
+  } else save = false;
   token = value;
-  remembered = canRemember && save;
-  accounts?.postMessage("refresh");
+  remembered = save;
+  announceStoredChange();
 }
 
 function rejectToken(rejected) {
   if (token !== rejected || !token) return;
-  let message = "Are.na rejected this sign-in. Sign in again to continue.";
-  try { applyToken(""); } catch (error) { message = error.message; }
-  token = "";
-  remembered = false;
-  void load();
-  showSignIn(message);
+  return updateSession(() => {
+    if (token !== rejected) return;
+    let message = "Are.na rejected this sign-in. Sign in again to continue.";
+    try {
+      // A delayed 401 in one tab must not sign a different, newer account out.
+      const current = canShareSaved() ? storedSession() : null;
+      if (!current || current.kind === "clear" || current.token === rejected) applyToken("");
+      else reconcileAccount();
+    } catch (error) { message = error.message; }
+    if (token === rejected) {
+      token = "";
+      remembered = false;
+    }
+    void load();
+    showSignIn(message);
+  });
 }
 
 function reconcileAccount() {
-  const next = persisted();
-  if (next === token) return;
-  token = next;
+  if (!canShareSaved()) return;
+  let current;
+  try { current = storedSession(); } catch { return; }
+  if (current?.id === revision) return;
+  revision = current?.id;
+  token = current?.kind === "saved" ? current.token : "";
   remembered = Boolean(token);
   void load();
 }
@@ -162,7 +220,7 @@ accounts?.addEventListener("message", ({ data }) => {
   if (data === "refresh") reconcileAccount();
 });
 window.addEventListener("storage", ({ key }) => {
-  if (key === SAVED_KEY || key === null) reconcileAccount();
+  if (key === SITE_SESSION || key === null) reconcileAccount();
 });
 
 function showSignIn(error) {
@@ -178,7 +236,8 @@ $("token-form").addEventListener("submit", async (event) => {
   event.submitter.disabled = true;
   try {
     await authReady;
-    await beginOAuth(redirect, canRemember && remember.checked, location.hash);
+    await beginOAuth(redirect, canShareSaved() && remember.checked, location.hash,
+      canShareSaved() ? storedSession()?.id : undefined);
   } catch {
     tokenError("Could not start Are.na sign-in. Check your browser's site storage permissions.");
     event.submitter.disabled = false;
@@ -190,12 +249,18 @@ $("token-retry").addEventListener("click", () => {
   void load();
 });
 $("token-cancel").addEventListener("click", () => tokenDialog.close());
-$("token-clear").addEventListener("click", () => {
+$("token-clear").addEventListener("click", async () => {
+  const clear = $("token-clear");
+  clear.disabled = true;
   try {
-    applyToken("");
-    tokenDialog.close();
+    await updateSession(() => applyToken(""));
     void load();
+    // Give the installed extension time to discard its mirror before closing
+    // the dialog. Without an extension, sign-out still works on the site.
+    if (canShareSaved()) await notifyExtension(true);
+    tokenDialog.close();
   } catch (error) { tokenError(error.message); }
+  finally { clear.disabled = false; }
 });
 
 const units = ["B", "kB", "MB", "GB"];
@@ -331,7 +396,15 @@ const authReady = (async () => {
   if (callback?.error) showSignIn(callback.error);
   else if (callback) {
     try {
-      applyToken(await exchangeCode(redirect, callback), callback.remember);
+      const before = canShareSaved() ? storedSession()?.id : undefined;
+      const next = await exchangeCode(redirect, callback);
+      // A v1 remembered sign-in can be migrated during this page load; use the
+      // revision captured on OAuth launch and check again after the network call.
+      await updateSession(() => {
+        if (before !== callback.revision || (canShareSaved() && storedSession()?.id !== before))
+          throw new Error("Sign-in changed in another tab. Start again to switch accounts.");
+        applyToken(next, callback.remember);
+      });
     } catch (error) {
       showSignIn(error instanceof TypeError ? "Could not reach Are.na to finish sign-in. Try again." : error.message);
     }
@@ -340,15 +413,41 @@ const authReady = (async () => {
     if (!token) showSignIn();
   }
 })();
-// The extension executes its own getter call on the exact viewer root only.
-// No external messaging listener, DOM value, or request is used to pass the token.
-if (canSignIn) Object.defineProperty(window, "upwebAreNaSession", {
-  value: async (rejected = "") => {
-    await authReady;
-    if (!rejected) return token;
-    const current = token;
-    if (current && await credentialID(current) === rejected) rejectToken(current);
-    return "";
-  },
+// Existing extension versions can still use the tab-only session API. No
+// external messaging listener, DOM value, or request is used to pass a bearer.
+if (canSignIn) {
+  Object.defineProperty(window, "upwebAreNaSession", {
+    value: async (rejected = "") => {
+      await authReady;
+      reconcileAccount();
+      if (!rejected) return remembered && !canShareSaved() ? "" : token;
+      const current = token;
+      if (current && await credentialID(current) === rejected) await rejectToken(current);
+      return "";
+    },
+  });
+  Object.defineProperty(window, "upwebRememberedSignIn", {
+    value: async (restore) => {
+      await authReady;
+      if (location.pathname !== "/" || !canShareSaved()) return;
+      if (!restore) return storedSession();
+      return updateSession(() => {
+        if (!canShareSaved()) return;
+        const current = storedSession();
+        // A clear marker, active tab-only account, or newer site copy always
+        // stops a restore. Recheck inside the viewer, not against an old read.
+        if (current || token) return current;
+        const next = readSession(restore);
+        if (next?.kind !== "saved") return null;
+        writeSession(next);
+        reconcileAccount();
+        accounts?.postMessage("refresh");
+        return next;
+      });
+    },
+  });
+}
+void authReady.then(() => {
+  void load();
+  if (canShareSaved()) notifyExtension();
 });
-void authReady.then(load);

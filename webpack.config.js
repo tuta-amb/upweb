@@ -221,6 +221,7 @@ const extensionWebConfig = (env, argv) => {
   const entry = {
     bg: "./src/ext/bg.ts",
     "upweb-control": "./src/upweb/control.ts",
+    "upweb-auth-observer": "./src/upweb/auth-observer.ts",
     "upweb-launch": "./src/upweb/launch.ts",
     popup: "./src/popup.ts",
   };
