@@ -5,15 +5,21 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="referrer" content="no-referrer" />
     <meta name="upweb-s3-proxy" content="" />
+    <meta name="upweb-replay-host" content="" />
     <title>rwp-na · Replay an Are.na archive</title>
     <link rel="stylesheet" href="./upweb.css" />
     <link rel="stylesheet" href="./viewer.css" />
-    <script src="./replay/ui.js" defer></script>
-    <script src="./app.js" type="module"></script>
+    <script data-cfasync="false" src="./isolated-replay/ui.js" defer></script>
+    <script data-cfasync="false" src="./app.js" type="module"></script>
   </head>
   <body>
     <header>
-      <b>rwp-na</b><span id="tagline">Are.na web archive viewer</span>
+      <a class="brand" href="#" aria-label="rwp-na home">rwp-na</a>
+      <nav aria-label="Viewer">
+        <a id="search-link" href="#search">Search</a>
+        <a id="channel-link" href="#channel">Channel</a>
+      </nav>
+      <button class="token-button" id="token-button" type="button">Set Are.na token</button>
       <span id="archive-title" hidden></span>
       <div id="quick-open"></div>
       <div id="archive-actions" hidden>
@@ -21,6 +27,20 @@
         <a id="download" hidden>Download archive (.wacz)</a>
       </div>
     </header>
+    <dialog id="token-dialog" aria-labelledby="token-title">
+      <form id="token-form" method="dialog">
+        <h2 id="token-title">Are.na access token</h2>
+        <p id="token-help" class="muted">Use a read-only token. It stays in this tab until you reload or close it, and is sent only to the Are.na API.</p>
+        <label for="token-input">Token</label>
+        <input id="token-input" type="password" autocomplete="off" spellcheck="false"
+          aria-describedby="token-help" required />
+        <div class="row">
+          <button type="submit" value="save">Use token</button>
+          <button class="secondary" type="button" id="token-clear" hidden>Forget token</button>
+          <button class="secondary" type="button" id="token-cancel">Cancel</button>
+        </div>
+      </form>
+    </dialog>
     <main>
       <section id="intro">
         <h1>Replay an Are.na archive</h1>
@@ -44,7 +64,42 @@
           </div>
         </form>
       </div>
+      <section id="browse" aria-labelledby="browse-title" hidden>
+        <h1 id="browse-title">Search archives</h1>
+        <p class="muted browse-note">Only upweb PDFs with web archives.</p>
+        <form id="browse-form">
+          <div id="channel-field" hidden>
+            <label for="channel-ref">Are.na channel URL, slug, or ID</label>
+            <input id="channel-ref" placeholder="e.g. web-archives" autocomplete="off" maxlength="300" />
+          </div>
+          <div class="browse-controls">
+            <div class="browse-query">
+              <label for="browse-query">Search terms</label>
+              <input id="browse-query" type="search" placeholder="Leave blank for all archives" maxlength="300" />
+            </div>
+            <div>
+              <label for="browse-scope">Scope</label>
+              <select id="browse-scope">
+                <option value="all">All</option>
+                <option value="my">Mine</option>
+                <option value="following">Following</option>
+              </select>
+            </div>
+            <div>
+              <label for="browse-sort">Sort</label>
+              <select id="browse-sort"></select>
+            </div>
+            <button type="submit">Search</button>
+          </div>
+        </form>
+        <p role="status" aria-live="polite" id="browse-state"></p>
+        <ul id="results" aria-label="Archives" class="results"></ul>
+        <nav id="pages" aria-label="Search result pages" hidden>
+          <a id="previous-page" hidden>Previous</a><span id="page-label"></span><a id="next-page" hidden>Next</a>
+        </nav>
+      </section>
       <p role="status" aria-live="polite" id="state"></p>
+      <p id="replay-note" hidden></p>
       <div id="replay"></div>
     </main>
   </body>

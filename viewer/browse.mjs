@@ -1,0 +1,179 @@
+import {
+  SORTS, hasScope, hasSort, identifyChannel, resolveChannel, searchArchives,
+} from "./arena.mjs";
+
+const $ = (id) => document.getElementById(id);
+const numbers = new Intl.NumberFormat();
+const dates = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+const coverHosts = new Set(["images.are.na", "d2w9rnfcy7mm78.cloudfront.net"]);
+const form = $("browse-form");
+let current;
+
+for (const [key, label] of Object.entries(SORTS)) {
+  $("browse-sort").add(new Option(label, key));
+}
+
+const defaultSort = (view) => view === "channel" ? "created_at_desc" : "score_desc";
+const positiveInt = (value) => /^[1-9]\d{0,8}$/.test(value) ? Number(value) : null;
+const nextSeed = () => Math.floor(Math.random() * 999_999_998) + 1;
+
+export function browseState(hash) {
+  const [view, raw] = hash.split(/\?(.*)/s, 2);
+  if (!["search", "channel"].includes(view)) return null;
+  const params = new URLSearchParams(raw);
+  const sort = params.get("sort");
+  const scope = params.get("scope");
+  return {
+    view,
+    ref: view === "channel" ? (params.get("ref") ?? "").slice(0, 300) : "",
+    query: (params.get("q") ?? "").slice(0, 300),
+    sort: hasSort(sort) ? sort : defaultSort(view),
+    scope: hasScope(scope) ? scope : "all",
+    page: positiveInt(params.get("page")) ?? 1,
+    seed: positiveInt(params.get("seed")),
+  };
+}
+
+function href({ view, ref, query, sort, scope, page, seed }) {
+  const params = new URLSearchParams();
+  if (view === "channel" && ref) params.set("ref", ref);
+  if (query) params.set("q", query);
+  if (sort !== defaultSort(view)) params.set("sort", sort);
+  if (scope !== "all") params.set("scope", scope);
+  if (page > 1) params.set("page", page);
+  if (sort === "random" && seed) params.set("seed", seed);
+  return `#${view}${params.size ? `?${params}` : ""}`;
+}
+
+function status(message, error = false) {
+  const state = $("browse-state");
+  state.textContent = message;
+  state.toggleAttribute("data-error", error);
+}
+
+form.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (!current) return;
+  const rawRef = $("channel-ref").value.trim();
+  const ref = current.view === "channel" ? identifyChannel(rawRef) : "";
+  if (current.view === "channel" && !ref) {
+    status("Enter an Are.na channel URL, slug, or ID.", true);
+    $("channel-ref").focus();
+    return;
+  }
+  const sort = $("browse-sort").value;
+  const target = href({
+    ...current, ref, sort, query: $("browse-query").value.trim(),
+    scope: $("browse-scope").value, page: 1,
+    seed: sort === "random" ? nextSeed() : null,
+  });
+  if (location.hash === target) window.dispatchEvent(new Event("upweb:refresh"));
+  else location.hash = target;
+});
+
+function coverURL(block) {
+  for (const value of [block.image?.square?.src, block.image?.medium?.src, block.image?.src]) {
+    const url = URL.parse(value);
+    if (url?.protocol === "https:" && !url.port && !url.username && !url.password
+      && coverHosts.has(url.hostname)) return url.href;
+  }
+  return null;
+}
+
+function card(block) {
+  const item = document.createElement("li");
+  const link = document.createElement("a");
+  link.href = `#${block.id}`;
+  link.className = "result-card";
+  const cover = document.createElement("span");
+  cover.className = "result-cover";
+  const fallback = document.createElement("span");
+  fallback.className = "pdf-label";
+  fallback.textContent = "PDF";
+  cover.append(fallback);
+  const src = coverURL(block);
+  if (src) {
+    const img = document.createElement("img");
+    img.alt = "";
+    img.loading = "lazy";
+    img.decoding = "async";
+    img.referrerPolicy = "no-referrer";
+    img.crossOrigin = "anonymous";
+    img.addEventListener("error", () => img.remove(), { once: true });
+    img.src = src;
+    cover.append(img);
+  }
+  const label = document.createElement("span");
+  label.className = "result-label";
+  const title = document.createElement("strong");
+  title.textContent = block.title || block.attachment.filename || `Block ${block.id}`;
+  title.title = title.textContent;
+  const details = document.createElement("small");
+  const date = new Date(block.created_at || NaN);
+  const owner = block.user?.name;
+  details.textContent = [owner || "Are.na", !Number.isNaN(+date) && dates.format(date)]
+    .filter(Boolean).join(" · ");
+  label.append(title, details);
+  link.append(cover, label);
+  item.append(link);
+  return item;
+}
+
+function pagination(state, meta) {
+  const previous = Number(meta?.prev_page);
+  const next = Number(meta?.next_page);
+  const hasPrevious = previous > 0 && previous === state.page - 1;
+  const hasNext = next === state.page + 1;
+  $("pages").hidden = !(hasPrevious || hasNext);
+  $("page-label").textContent = `Page ${numbers.format(state.page)}`;
+  for (const [id, page, enabled] of [
+    ["previous-page", previous, hasPrevious], ["next-page", next, hasNext],
+  ]) {
+    const link = $(id);
+    link.hidden = !enabled;
+    if (enabled) link.href = href({ ...state, page });
+    else link.removeAttribute("href");
+  }
+}
+
+export async function browse(state, options) {
+  const channelView = state.view === "channel";
+  current = state;
+  $("browse-title").textContent = channelView ? "View an Are.na channel" : "Search archives";
+  $("channel-field").hidden = !channelView;
+  $("channel-ref").value = state.ref;
+  $("browse-query").value = state.query;
+  $("browse-sort").value = state.sort;
+  $("browse-scope").value = state.scope;
+  $("results").replaceChildren();
+  $("pages").hidden = true;
+  if (channelView && !state.ref)
+    return status("Enter a channel to browse its archives.");
+  if (!options.token)
+    return status("Set an Are.na token to search. Are.na requires Premium for this feature.");
+  if (state.sort === "random" && !state.seed) state.seed = nextSeed();
+  status(channelView ? "Opening channel…" : "Searching Are.na…");
+  try {
+    let scopeChannel;
+    if (channelView) {
+      scopeChannel = await resolveChannel(identifyChannel(state.ref), options);
+      options.signal.throwIfAborted();
+      $("browse-title").textContent = scopeChannel.title;
+      status("Searching channel…");
+    }
+    const { blocks, meta } = await searchArchives({ ...state, channelID: scopeChannel?.id }, options);
+    options.signal.throwIfAborted();
+    $("results").replaceChildren(...blocks.map(card));
+    const count = Number(meta?.total_count);
+    const label = blocks.length && Number.isSafeInteger(count) && count >= blocks.length
+      ? `${numbers.format(blocks.length)} shown · ${numbers.format(count)} ${count === 1 ? "match" : "matches"}`
+      : blocks.length ? `${numbers.format(blocks.length)} on this page` : "No upweb archives found on this page";
+    status(`${label}.`);
+    pagination(state, meta);
+  } catch (error) {
+    if (!options.signal.aborted) status(
+      error instanceof TypeError ? "Could not connect to Are.na. Try again shortly." : error.message,
+      true,
+    );
+  }
+}
