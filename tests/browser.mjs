@@ -209,7 +209,7 @@ try {
   const uploadPanel = control.locator("#publish");
   assert.equal(await uploadPanel.evaluate((panel) => panel.open), true);
   assert.equal(
-    await control.getByLabel("Are.na token with WRITE access").isVisible(),
+    await control.getByRole("button", { name: "Sign in to Are.na" }).isVisible(),
     true,
   );
   assert.equal(
@@ -245,6 +245,10 @@ try {
     ({ fixtureUser, publicChannel, ownChannel }) => {
       const originalFetch = window.fetch.bind(window);
       window.testArenaCalls = [];
+      // The separate OAuth/reinstall browser test exercises the actual broker.
+      const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+      chrome.runtime.sendMessage = (message, ...args) => message.upwebAuth
+        ? Promise.resolve({ token: "fixture-token" }) : send(message, ...args);
       window.fetch = (input, init) => {
         const url = new URL(String(input), location.href);
         if (url.origin !== "https://api.are.na")
@@ -272,9 +276,6 @@ try {
   );
   const picker = control.getByRole("combobox", { name: "Destination channel" });
   await picker.fill("arc");
-  await control
-    .getByLabel("Are.na token with WRITE access")
-    .fill("fixture-token");
   await picker.fill("ar");
   await picker.fill("arch");
   await picker.fill("archive");
@@ -318,7 +319,7 @@ try {
   await reopened.goto(control.url());
   await reopened.locator("#cover").waitFor();
   assert.equal(await reopened.locator("#ownedChannels").isChecked(), true);
-  assert.equal(await reopened.locator("#token").inputValue(), "");
+  assert.equal(await reopened.locator("#token").count(), 0);
   await reopened.close();
   await ownedOnly.uncheck();
   await options.nth(1).waitFor();

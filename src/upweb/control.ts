@@ -64,7 +64,7 @@ let reviewed:
       channelId: number;
       label: string;
       slug: string;
-      token: string;
+      credential: string;
       silent: boolean;
     }
   | undefined;
@@ -352,6 +352,12 @@ async function confirmUpload() {
   if (!isChannelRef(slug))
     throw new Error("Enter an Are.na channel slug or ID.");
   const account = arena(token);
+  // Bind the confirmation to the sign-in without retaining a bearer in the UI.
+  const credential = Array.from(
+    new Uint8Array(
+      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)),
+    ),
+  ).join(",");
   const button = $<HTMLButtonElement>("upload");
   const prefs = {
     upwebChannel: slug,
@@ -361,13 +367,17 @@ async function confirmUpload() {
   };
   await chrome.storage.local.set(prefs);
   if (blockID) {
+    if (reviewed?.credential !== credential)
+      throw new Error(
+        "This block was created under a different sign-in. Finish it in Are.na or return to the original sign-in.",
+      );
     await finishUpload(account, blockID);
     return;
   }
   if (
     !reviewed ||
     reviewed.slug !== slug ||
-    reviewed.token !== token ||
+    reviewed.credential !== credential ||
     reviewed.silent !== silent
   ) {
     const destination = await account.getChannel(slug);
@@ -376,7 +386,7 @@ async function confirmUpload() {
     const label = `${destination.title} (${
       destination.visibility ?? "visibility unknown"
     })`;
-    reviewed = { channelId: destination.id, label, slug, token, silent };
+    reviewed = { channelId: destination.id, label, slug, credential, silent };
     button.textContent = "Confirm upload";
     status(
       `Upload to ${label}? Confirm only if this is the audience you want.`,

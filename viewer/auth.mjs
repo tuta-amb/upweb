@@ -38,14 +38,14 @@ export function consumeCallback(redirect) {
     pending = JSON.parse(raw);
   } catch { /* no usable sign-in transaction */ }
   const params = callback.searchParams;
-  if (!pending || !/^[\w-]{43}$/.test(pending.verifier) ||
-      !/^[\w-]{43}$/.test(pending.state) || pending.expires < Date.now() ||
-      params.getAll("state").length !== 1 || pending.state !== params.get("state"))
-    return { error: "This sign-in request expired or didn't start in this tab. Try again." };
-  if (typeof pending.returnHash === "string" && pending.returnHash.startsWith("#")) {
+  if (typeof pending?.returnHash === "string" && pending.returnHash.startsWith("#")) {
     home.hash = pending.returnHash;
     history.replaceState(null, "", home);
   }
+  if (!pending || !/^[\w-]{43}$/.test(pending.verifier) ||
+      !/^[\w-]{43}$/.test(pending.state) || !Number.isFinite(pending.expires) || pending.expires < Date.now() ||
+      params.getAll("state").length !== 1 || pending.state !== params.get("state"))
+    return { error: "This sign-in request expired or didn't start in this tab. Try again." };
   if (params.has("error")) return { error: "Are.na sign-in was canceled or denied. Try again when ready." };
   const code = params.get("code");
   if (!code || params.getAll("code").length !== 1 || code.length > 2048)

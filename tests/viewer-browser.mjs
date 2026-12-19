@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { chromium } from "playwright-core";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
+import { mockOAuth } from "./oauth-fixture.mjs";
 
 const fixture = resolve(process.env.UPWEB_OUTPUT || "tests/fixtures");
 const capture = JSON.parse(await readFile(`${fixture}/capture.json`, "utf8"));
@@ -16,7 +17,7 @@ const useS3 = mode === "range";
 const split = mode === "split";
 const s3Ranges = [];
 const cdnRanges = [];
-const token = "fixture-read-only-value";
+const token = "fixture-oauth-value";
 const searches = [];
 const channelRequests = [];
 const blockRequests = [];
@@ -95,13 +96,14 @@ const server = createServer(async (req, res) => {
   try {
     if (!/^\/viewer\/(?:[\w.-]+\/)*[\w.-]*$/.test(path))
       return res.writeHead(404).end();
-    const asset = path.slice("/viewer/".length) || "index.html";
+    const asset = path.endsWith("/oauth") ? "index.html" : path.slice("/viewer/".length) || "index.html";
     let body = await readFile(resolve("dist/viewer", asset));
     if (asset === "index.html") {
       body = body.toString().replace(
         'name="upweb-replay-host" content="https://sandbox-rwp-na.stag.lol/"',
         `name="upweb-replay-host" content="${split ? `${replayOrigin}/` : ""}"`,
       );
+      body = body.replace('content="https://rwp-na.stag.lol/oauth"', `content="${origin}oauth"`);
       if (split) body = body.replace('name="upweb-remember-token" content="disabled"', 'name="upweb-remember-token" content="enabled"');
     }
     if (asset === "index.html" && ["range", "failed-mirror"].includes(mode)) {
@@ -134,6 +136,11 @@ try {
     acceptDownloads: true,
     locale: "en-US",
   });
+  const oauth = await mockOAuth(page, `${origin}oauth`, token);
+  const signIn = page.getByRole("button", { name: "Sign in to Are.na" });
+  const continueToAreNa = page.getByRole("button", { name: "Continue to Are.na" });
+  const account = page.getByRole("button", { name: "Are.na account" });
+  const signOut = page.getByRole("button", { name: "Sign out" });
   await page.route("https://api.are.na/v3/blocks/*", async (route) => {
     const id = Number(route.request().url().split("/").at(-1));
     const headers = { "Access-Control-Allow-Origin": "*" };
@@ -227,7 +234,7 @@ try {
     .getByLabel("Are.na block URL or ID")
     .fill("https://www.are.na/block/404");
   await page.getByRole("button", { name: "Open archive" }).click();
-  await page.getByText("This block was not found or is not public. Set a token to open private blocks.").waitFor();
+  await page.getByText("This block was not found or is not public. Sign in to Are.na to open private blocks.").waitFor();
   await page.getByLabel("Are.na block URL or ID").fill("422");
   await page.getByRole("button", { name: "Open archive" }).click();
   await page
@@ -316,19 +323,25 @@ try {
   await page.screenshot({ path: `${fixture}/viewer-mobile.png` });
   await page.getByLabel("Are.na block URL or ID").fill("404");
   await page.getByRole("button", { name: "Open archive" }).click();
-  await page.getByText("This block was not found or is not public. Set a token to open private blocks.").waitFor();
+  await page.getByText("This block was not found or is not public. Sign in to Are.na to open private blocks.").waitFor();
   assert.equal(await downloadLink.count(), 0);
   assert.equal(await page.locator("#download").getAttribute("href"), null);
   if (mode === "cdn") {
     await page.setViewportSize({ width: 1120, height: 760 });
     await page.getByRole("link", { name: "Search", exact: true }).click();
-    await page.getByText(/Set an Are.na token to search/).waitFor();
+    await page.getByText(/Sign in to Are.na to search/).waitFor();
     assert.deepEqual(searches, []);
-    await page.getByRole("button", { name: "Set Are.na token" }).click();
-    assert.equal(await page.getByRole("checkbox", { name: /Remember token/ }).isVisible(), false);
+    await signIn.click();
+    assert.equal(await page.getByRole("checkbox", { name: /Remember sign-in/ }).isVisible(), false);
     await page.screenshot({ path: `${fixture}/viewer-token.png` });
-    await page.getByLabel("Token", { exact: true }).fill(token);
-    await page.getByRole("button", { name: "Use token" }).click();
+    // A wrong state must never be sent to the token exchange endpoint.
+    oauth.mismatch = true;
+    await continueToAreNa.click();
+    await page.getByText(/didn't start in this tab/).waitFor();
+    assert.equal(oauth.exchanges(), 0);
+    assert.equal(new URL(page.url()).search, "");
+    oauth.mismatch = false;
+    await continueToAreNa.click();
     await page.getByRole("link", { name: /Public typography notes/ }).waitFor();
     assert.equal(await page.getByText("Unrelated PDF").count(), 0);
     assert.equal(searches[0][1], `Bearer ${token}`);
@@ -366,40 +379,36 @@ try {
     assert.deepEqual(blockRequests.at(-1), [125, `Bearer ${token}`]);
     await page.goBack();
     await page.getByRole("heading", { name: "Private research", exact: true }).waitFor();
-    await page.getByRole("button", { name: "Update Are.na token" }).click();
-    await page.getByLabel("Token", { exact: true }).fill("fixture-invalid");
-    await page.getByRole("button", { name: "Use token" }).click();
+    await account.click();
+    oauth.badToken = true;
+    await continueToAreNa.click();
+    await account.waitFor();
     await page.getByRole("link", { name: "Search", exact: true }).click();
-    await page.getByText(/Are.na rejected the token/).waitFor();
-    await page.getByRole("button", { name: "Update Are.na token" }).click();
-    await page.getByRole("button", { name: "Forget token" }).click();
-    await page.getByText(/Set an Are.na token to search/).waitFor();
+    await page.getByText(/Are.na rejected this sign-in/).waitFor();
+    await account.click();
+    await signOut.click();
+    await page.getByText(/Sign in to Are.na to search/).waitFor();
     console.log("Search, pagination, private channel, private archive, bearer scoping, and token replacement/removal passed.");
   }
   if (split) {
     await page.setViewportSize({ width: 1120, height: 760 });
     await page.getByRole("link", { name: "Search", exact: true }).click();
-    await page.getByText(/Set an Are.na token to search/).waitFor();
-    const setToken = page.getByRole("button", { name: "Set Are.na token" });
-    const remember = page.getByRole("checkbox", { name: /Remember token/ });
-    const enter = () => page.getByLabel("Token", { exact: true }).fill(token);
-    const use = () => page.getByRole("button", { name: "Use token" }).click();
+    await page.getByText(/Sign in to Are.na to search/).waitFor();
+    const remember = page.getByRole("checkbox", { name: /Remember sign-in/ });
     const result = page.getByRole("link", { name: /Private research notebook/ });
-    await setToken.click();
+    await signIn.click();
     await remember.waitFor();
     assert.equal(await remember.isChecked(), false);
-    await enter();
-    await use();
+    await continueToAreNa.click();
     await result.waitFor();
     await page.reload();
-    await page.getByText(/Set an Are.na token to search/).waitFor();
-    await setToken.click();
+    await page.getByText(/Sign in to Are.na to search/).waitFor();
+    await signIn.click();
     await remember.waitFor();
     assert.equal(await remember.isChecked(), false);
     await page.screenshot({ path: `${fixture}/viewer-remember-token.png` });
-    await enter();
     await remember.check();
-    await use();
+    await continueToAreNa.click();
     await result.waitFor();
     await page.reload();
     await result.waitFor();
@@ -411,14 +420,14 @@ try {
     const privateReplay = await nav;
     await privateReplay.getByRole("heading", { name: "First captured page" }).waitFor();
     assert.deepEqual(blockRequests.at(-1), [125, `Bearer ${token}`]);
-    await page.getByRole("button", { name: "Update Are.na token" }).click();
+    await account.click();
     assert.equal(await remember.isChecked(), true);
-    await page.getByRole("button", { name: "Forget token" }).click();
+    await signOut.click();
     await page.getByText(/This block was not found or is not public/).waitFor();
     await page.reload();
     await page.getByText(/This block was not found or is not public/).waitFor();
     assert.deepEqual(blockRequests.at(-1), [125, undefined]);
-    console.log("Opt-in token survives reload, opens a private archive across origins, then is removed by Forget token.");
+    console.log("Opt-in token survives reload, opens a private archive across origins, then is removed by sign-out.");
   }
   console.log(
     `Static ReplayWeb.page: landing, two error states, URL/ID, byte-exact WACZ download, and full-page desktop/mobile replay passed (${s3Ranges.length} S3 request(s), ${cdnRanges.length} attachments.are.na request(s)).`,

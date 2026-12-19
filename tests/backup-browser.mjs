@@ -8,6 +8,8 @@ import { resolve } from "node:path";
 import { chromium } from "playwright-core";
 import { REPLAY } from "../src/upweb/arena.mjs";
 import { BACKUP_KEY } from "../src/upweb/backup.mjs";
+import { SAVED_KEY, TX_KEY } from "../viewer/auth.mjs";
+import { mockOAuth } from "./oauth-fixture.mjs";
 
 const profile = await mkdtemp(`${tmpdir()}/upweb-reinstall-`);
 const extension = resolve("dist/ext");
@@ -53,11 +55,25 @@ const spki = createHash("sha256")
   .digest("base64");
 let viewerLoads = 0;
 let viewerOffline = false;
+let serveOAuthViewer = false;
 const server = createServer(
   { key: await readFile(key), cert: await readFile(cert) },
-  (req, res) => {
+  async (req, res) => {
     if (req.url === "/") viewerLoads++;
     if (viewerOffline) return req.socket.destroy();
+    if (serveOAuthViewer) {
+      const path = new URL(req.url, REPLAY).pathname;
+      const asset = ["/", "/oauth"].includes(path) ? "index.html" : path.slice(1);
+      if (!/^(index\.html|app\.js|viewer\.css|upweb\.css|isolated-replay\/ui\.js|fonts\/[\w.-]+\.woff2)$/.test(asset))
+        return res.writeHead(404).end();
+      let body = await readFile(resolve("dist/viewer", asset));
+      if (asset === "index.html") body = body.toString().replace(
+        'name="upweb-remember-token" content="disabled"',
+        'name="upweb-remember-token" content="enabled"',
+      );
+      const mime = { html: "text/html", js: "text/javascript", css: "text/css", woff2: "font/woff2" };
+      return res.writeHead(200, { "content-type": mime[asset.split(".").at(-1)], "cache-control": "no-store" }).end(body);
+    }
     res.writeHead(200, {
       "content-type": "text/html",
       "cache-control": "no-store",
@@ -261,6 +277,56 @@ try {
   console.log(
     "backup: fresh offline path, explicit backup, sync, real uninstall/reinstall, restore, and deletion passed",
   );
+  serveOAuthViewer = true;
+  const oauthToken = "fixture-upload-oauth-token";
+  await mockOAuth(ctx, `${REPLAY}oauth`, oauthToken);
+  const extensionAuth = (page, action) => page.evaluate(
+    (upwebAuth) => chrome.runtime.sendMessage({ upwebAuth }), action,
+  );
+  const getToken = async (control, action = "read") => (await extensionAuth(control, action)).token;
+  await check.reload();
+  await check.getByRole("button", { name: "Sign in to Are.na" }).click();
+  await check.getByRole("button", { name: "Continue to Are.na" }).click();
+  await check.getByRole("button", { name: "Are.na account" }).waitFor();
+  assert.equal(await getToken(after), oauthToken, "viewer sign-in is picked up by the extension");
+  assert.deepEqual(await check.evaluate(([saved, tx]) => [localStorage.getItem(saved), sessionStorage.getItem(tx)], [SAVED_KEY, TX_KEY]), [null, null]);
+  await check.reload();
+  await check.getByRole("button", { name: "Sign in to Are.na" }).waitFor();
+  assert.equal(await getToken(after), undefined, "unchecked sign-in ends on tab reload");
+  await check.close();
+
+  await after.locator("#results").evaluate((el) => { el.hidden = false; });
+  const opened = ctx.waitForEvent("page");
+  await after.getByRole("button", { name: "Sign in to Are.na" }).click();
+  const fromExtension = await opened;
+  await fromExtension.getByRole("checkbox", { name: /Remember sign-in/ }).check();
+  await fromExtension.getByRole("button", { name: "Continue to Are.na" }).click();
+  await fromExtension.getByRole("button", { name: "Are.na account" }).waitFor();
+  const otherViewer = await ctx.newPage();
+  await otherViewer.goto(REPLAY);
+  await otherViewer.getByRole("button", { name: "Are.na account" }).waitFor();
+  assert.equal(await getToken(after), oauthToken, "extension-started sign-in is shared with the viewer");
+  await otherViewer.close();
+  await fromExtension.close();
+  await after.close();
+  await cdp.send("Extensions.uninstall", { id: second.id });
+
+  const third = await install();
+  const reinstalled = await controls(third);
+  assert.equal(await getToken(reinstalled, "read-saved"), oauthToken, "remembered sign-in works after a literal reinstall with no viewer tab open");
+  for (const area of ["local", "sync", "session"]) {
+    const prefs = await third.worker.evaluate((kind) => chrome.storage[kind].get(null), area);
+    assert.equal(JSON.stringify(prefs).includes(oauthToken), false);
+  }
+  const signOut = await ctx.newPage();
+  await signOut.goto(REPLAY);
+  await signOut.getByRole("button", { name: "Are.na account" }).click();
+  await signOut.getByRole("button", { name: "Sign out" }).click();
+  assert.equal(await getToken(reinstalled), undefined, "viewer sign-out clears extension access");
+  await signOut.close();
+  assert.equal(await getToken(reinstalled, "read-saved"), undefined);
+  console.log("oauth: viewer → extension, extension-started sign-in → viewer, tab-only reload, real reinstall, and sign-out passed");
+
 } finally {
   await ctx?.close();
   await new Promise((closed) => server.close(closed));
