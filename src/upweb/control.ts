@@ -9,6 +9,7 @@ import { BACKUP_DEFAULTS, BACKUP_STALE } from "./backup.mjs";
 import { credentialID } from "./credential.mjs";
 import { embedArchive } from "./pdf.mjs";
 import { setupChannelPicker } from "./channel-picker";
+import { guardUploadRedirects, putAsset } from "./upload-transport";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id)! as T;
@@ -403,14 +404,34 @@ async function confirmUpload() {
       "The destination changed. Review it again before uploading.",
     );
   }
-  status("Uploading PDF and cover…");
+  status("Preparing secure upload…");
+  await guardUploadRedirects();
   const { bytes, start, length } = packaged;
+  const progress = $<HTMLProgressElement>("uploadProgress");
+  const transfer = $("uploadTransfer");
   const [value, coverURL] = await account.uploadAssets(
     new Blob([bytes], { type: "application/pdf" }),
     cover,
     filename(),
     cap(),
-  );
+    {
+      put: putAsset,
+      onProgress: (loaded, total) => {
+        const percent = total ? Math.floor((100 * loaded) / total) : 0;
+        if (transfer.hidden) {
+          status("Uploading PDF and cover…");
+          transfer.hidden = false;
+        }
+        if (percent === 100 && progress.value !== 100)
+          status("Bytes sent. Waiting for storage to confirm…");
+        progress.value = percent;
+        $("uploadPercent").textContent = `${percent}%`;
+      },
+    },
+  ).finally(() => {
+    transfer.hidden = true;
+    progress.value = 0;
+  });
   status("Creating the Are.na block…");
   const payload = blockPayload({
     ...source,

@@ -52,6 +52,7 @@ function putUrl(u) {
   if (
     url.protocol !== "https:" ||
     url.port ||
+    url.hash ||
     url.username ||
     url.password ||
     !/^s3(?:[.-][a-z0-9-]+)?\.amazonaws\.com$/.test(url.hostname) ||
@@ -173,44 +174,81 @@ export function arena(token, fetcher = fetch, onUnauthorized) {
     },
     getChannel: (slug) => api(`/channels/${encodeURIComponent(slug)}`, "GET"),
     getBlock: (id, signal) => api(`/blocks/${id}`, "GET", undefined, signal),
-    async uploadAssets(pdf, cover, filename, cap) {
+    async uploadAssets(pdf, cover, filename, cap, options = {}) {
       checkSize(pdf.size, 0, cap);
       if (cover.size > COVER_CAP)
         throw new Error("The cover exceeds Are.na’s 25 MB image limit.");
-      const files = [pdf, cover].map((blob, i) => ({
+      const blobs = [pdf, cover];
+      const files = blobs.map((blob, i) => ({
         filename: i ? "cover.png" : filename,
         content_type: blob.type,
       }));
       const signed = (await api("/uploads/presign", "POST", { files })).files;
       if (!Array.isArray(signed) || signed.length !== files.length)
         throw new Error("Are.na did not return both upload URLs.");
-      return Promise.all(
-        signed.map(async (item, i) => {
-          const signedURL = putUrl(item.upload_url);
-          if (
-            item.content_type !== files[i].content_type ||
-            typeof item.key !== "string" ||
-            !item.key.startsWith("uploads/")
-          )
-            throw new Error("Unexpected Are.na upload response.");
-          const response = await fetcher(signedURL, {
-            method: "PUT",
-            headers: { "Content-Type": item.content_type },
-            body: [pdf, cover][i],
-            redirect: "error",
-            credentials: "omit",
-            signal: AbortSignal.timeout(180_000),
-          });
-          if (!response.ok)
-            throw new Error(
-              `Are.na storage rejected ${files[i].filename} (HTTP ${response.status}).`,
-            );
-          return `https://s3.amazonaws.com/arena_images-temp/${item.key
+      const assets = signed.map((item, i) => {
+        const url = putUrl(item.upload_url);
+        if (
+          item.content_type !== files[i].content_type ||
+          typeof item.key !== "string" ||
+          !item.key.startsWith("uploads/")
+        )
+          throw new Error("Unexpected Are.na upload response.");
+        return {
+          url,
+          value: `https://s3.amazonaws.com/arena_images-temp/${item.key
             .split("/")
             .map(encodeURIComponent)
-            .join("/")}`;
-        }),
-      );
+            .join("/")}`,
+        };
+      });
+      const put =
+        options.put ??
+        (async (url, blob, signal) => {
+          const response = await fetcher(url, {
+            method: "PUT",
+            headers: { "Content-Type": blob.type },
+            body: blob,
+            redirect: "error",
+            credentials: "omit",
+            signal,
+          });
+          return response.status;
+        });
+      const total = pdf.size + cover.size;
+      const loaded = [0, 0];
+      const controller = new AbortController();
+      const signal = AbortSignal.any([
+        controller.signal,
+        AbortSignal.timeout(180_000),
+      ]);
+      const report = (i, bytes) => {
+        if (signal.aborted || !Number.isFinite(bytes)) return;
+        const next = Math.min(blobs[i].size, bytes);
+        if (next <= loaded[i]) return;
+        loaded[i] = next;
+        options.onProgress?.(loaded[0] + loaded[1], total);
+      };
+      options.onProgress?.(0, total);
+      try {
+        return await Promise.all(
+          assets.map(async ({ url, value }, i) => {
+            const status = await put(url, blobs[i], signal, (n) =>
+              report(i, n),
+            );
+            if (status < 200 || status >= 300)
+              throw new Error(
+                `Are.na storage rejected ${files[i].filename} (HTTP ${status}).`,
+              );
+            report(i, blobs[i].size);
+            return value;
+          }),
+        );
+      } catch (error) {
+        // A failed asset makes the pair unusable. Cancel the other PUT too.
+        controller.abort();
+        throw error;
+      }
     },
     createBlock: (payload) => api("/blocks", "POST", payload),
     linkBlock: (id) =>

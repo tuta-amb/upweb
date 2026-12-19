@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { createServer } from "node:http";
 import { createHash } from "node:crypto";
+import { createServer as createTLSServer } from "node:https";
+import { execFileSync } from "node:child_process";
 import { chromium } from "playwright-core";
 
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -43,6 +45,53 @@ const server = createServer(({ url }, res) => {
 });
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 const root = await mkdtemp(`${tmpdir()}/upweb-`);
+// Route the real presigned-storage URL to a local HTTPS fixture. The fixture
+// never forwards requests or stores a real token or capture.
+const tlsKey = resolve(root, "tls.key");
+const tlsCert = resolve(root, "tls.crt");
+execFileSync("openssl", [
+  "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+  "-subj", "/CN=s3.amazonaws.com", "-keyout", tlsKey, "-out", tlsCert,
+], { stdio: "ignore" });
+const storedAssets = [];
+const redirected = [];
+let storageMode = "redirect";
+let releaseStorage;
+const store = createTLSServer({ key: await readFile(tlsKey), cert: await readFile(tlsCert) }, (req, res) => {
+  if (req.method === "OPTIONS") {
+    res.writeHead(204, {
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Methods": "PUT",
+      "Access-Control-Allow-Headers": "content-type",
+    }).end();
+    return;
+  }
+  if (req.url === "/redirected") redirected.push(req.method);
+  const path = new URL(req.url, "https://fixture.invalid").pathname;
+  if (req.method !== "PUT" || !path.startsWith("/arena_images-temp/uploads/fixture-")) {
+    res.writeHead(404).end();
+    return;
+  }
+  const mode = storageMode;
+  const digest = createHash("sha256");
+  req.on("data", (chunk) => digest.update(chunk));
+  req.on("end", () => {
+    const response = () => res.writeHead(200, { "Access-Control-Allow-Origin": "*" }).end();
+    if (mode === "redirect") {
+      res.writeHead(307, { Location: "/redirected", "Access-Control-Allow-Origin": "*" }).end();
+      return;
+    }
+    storedAssets.push({
+      sha256: digest.digest("hex"),
+      type: req.headers["content-type"],
+      auth: req.headers.authorization,
+      cookie: req.headers.cookie,
+    });
+    if (path.endsWith("fixture-0")) releaseStorage = response;
+    else response();
+  });
+});
+await new Promise((resolve) => store.listen(0, "127.0.0.1", resolve));
 const extension = resolve("dist/ext");
 const files = resolve(process.env.UPWEB_OUTPUT || `${root}/artifacts`);
 await mkdir(files, { recursive: true });
@@ -54,6 +103,8 @@ const ctx = await chromium.launchPersistentContext(root, {
     `--disable-extensions-except=${extension}`,
     `--load-extension=${extension}`,
     "--no-sandbox",
+    "--ignore-certificate-errors",
+    `--host-resolver-rules=MAP s3.amazonaws.com 127.0.0.1:${store.address().port}`,
   ],
   acceptDownloads: true,
 });
@@ -393,18 +444,6 @@ try {
         const stage = window.testUploadStage;
         const method = init?.method ?? "GET";
         let body;
-        if (url.origin === "https://s3.amazonaws.com") {
-          const digest = await crypto.subtle.digest(
-            "SHA-256",
-            await init.body.arrayBuffer(),
-          );
-          body = {
-            sha256: new Uint8Array(digest).toHex(),
-            type: init.body.type,
-          };
-          window.testUploadCalls.push({ method, path: url.pathname, body });
-          return new Response(null, { status: 200 });
-        }
         if (url.origin === location.origin && method === "DELETE") {
           window.testUploadCalls.push({ method, path: url.pathname });
           if (stage === "cleanup-error")
@@ -474,7 +513,40 @@ try {
 
   await setStage("link-error");
   await confirm.click();
+  await control.getByText(/Could not upload to Are.na storage/).waitFor();
+  assert.deepEqual(redirected, [], "Upload data must not follow a redirect");
+  assert.ok(await captureStorage());
+  assert.equal(await control.locator("#uploadTransfer").isVisible(), false);
+  assert.equal((await getCalls()).some(({ method, path }) => method === "POST" && path === "/v3/blocks"), false);
+
+  // Exercise real XMLHttpRequest upload events, not simulated percentages.
+  storageMode = "hold-pdf-response";
+  const network = await ctx.newCDPSession(control);
+  await network.send("Network.enable");
+  await network.send("Network.emulateNetworkConditions", {
+    offline: false, latency: 0, downloadThroughput: -1,
+    uploadThroughput: Math.max(4000, Math.floor(pdf.length / 5)),
+  });
+  await confirm.click();
+  await control.waitForFunction(() => {
+    const value = document.getElementById("uploadProgress").value;
+    return value > 0 && value < 100;
+  });
+  await control.screenshot({ path: resolve(files, "upload-progress.png"), fullPage: true });
+  for (let i = 0; (!releaseStorage || storedAssets.length < 2) && i < 150; i++)
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.ok(releaseStorage, "Fixture should have received the PDF and held the response");
+  assert.equal(storedAssets.length, 2);
+  assert.ok(await confirm.isDisabled());
+  assert.ok(await captureStorage());
+  assert.equal((await getCalls()).some(({ method, path }) => method === "POST" && path === "/v3/blocks"), false);
+  releaseStorage();
+  await network.send("Network.emulateNetworkConditions", {
+    offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1,
+  });
+  await network.detach();
   await control.getByText(/setting the replay link failed/).waitFor();
+  assert.equal(await control.locator("#uploadTransfer").isVisible(), false);
   assert.ok(await captureStorage());
   assert.ok(await saveWacz.isVisible());
 
@@ -580,16 +652,11 @@ try {
       "View the full web archive in your browser ==[here](https://rwp-na.stag.lol/#234)==",
     ],
   );
-  const storedAssets = uploadCalls.filter(({ path }) =>
-    path.startsWith("/arena_images-temp/"),
-  );
   assert.deepEqual(
-    storedAssets
-      .map(({ body }) => body)
-      .sort((a, b) => a.type.localeCompare(b.type)),
+    storedAssets.sort((a, b) => a.type.localeCompare(b.type)),
     [
-      { type: "application/pdf", sha256: hash(pdf) },
-      { type: "image/png", sha256: hash(png) },
+      { type: "application/pdf", sha256: hash(pdf), auth: undefined, cookie: undefined },
+      { type: "image/png", sha256: hash(png), auth: undefined, cookie: undefined },
     ],
   );
   const savedPdf = control.waitForEvent("download");
@@ -630,6 +697,7 @@ try {
   throw e;
 } finally {
   await ctx.close();
+  store.close();
   server.close();
   await rm(root, { recursive: true, force: true });
 }

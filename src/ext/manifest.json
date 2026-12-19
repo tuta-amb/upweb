@@ -4,6 +4,7 @@
   "version": "$VERSION",
   "permissions": [
     "debugger",
+    "declarativeNetRequestWithHostAccess",
     "contextMenus",
     "tabs",
     "activeTab",

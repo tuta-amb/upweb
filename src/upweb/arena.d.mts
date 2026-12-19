@@ -43,6 +43,15 @@ export function arena(
     cover: Blob,
     filename: string,
     cap: number,
+    options?: {
+      onProgress?: (loaded: number, total: number) => void;
+      put?: (
+        url: URL,
+        body: Blob,
+        signal: AbortSignal,
+        progress: (bytes: number) => void,
+      ) => Promise<number>;
+    },
   ): Promise<[string, string]>;
   createBlock(payload: object): Promise<Block>;
   linkBlock(id: number): Promise<Block>;

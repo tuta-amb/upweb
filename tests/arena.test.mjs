@@ -197,3 +197,96 @@ test("owned suggestions still work if site-wide search rejects a non-Premium acc
   });
   assert.equal(searches, 1);
 });
+
+const uploadFixture = (mutate = (files) => files) =>
+  arena("test-token", async (url, init) => {
+    assert.ok(String(url).endsWith("/uploads/presign"));
+    return Response.json({
+      files: mutate(
+        JSON.parse(init.body).files.map(({ content_type }, i) => ({
+          upload_url: `https://s3.amazonaws.com/arena_images-temp/uploads/fixture-${i}?signed=1`,
+          key: `uploads/fixture-${i}`,
+          content_type,
+        })),
+      ),
+    });
+  });
+const testPdf = new Blob([new Uint8Array(90)], { type: "application/pdf" });
+const testCover = new Blob([new Uint8Array(10)], { type: "image/png" });
+
+test("counts PDF and cover bytes together and waits for both storage responses", async () => {
+  const progress = [];
+  const pending = [];
+  let bothStarted;
+  const started = new Promise((resolve) => {
+    bothStarted = resolve;
+  });
+  const staged = uploadFixture().uploadAssets(
+    testPdf,
+    testCover,
+    "file.pdf",
+    100,
+    {
+      onProgress: (...sizes) => progress.push(sizes),
+      put: (url, body, signal, report) =>
+        new Promise((resolve) => {
+          pending.push({ report, resolve });
+          if (pending.length === 2) bothStarted();
+        }),
+    },
+  );
+  let done = false;
+  void staged.then(() => {
+    done = true;
+  });
+  await started;
+  pending[1].report(10);
+  pending[0].report(30);
+  pending[0].report(28);
+  pending[0].report(92);
+  pending[1].resolve(200);
+  await Promise.resolve();
+  assert.deepEqual(progress, [
+    [0, 100],
+    [10, 100],
+    [40, 100],
+    [100, 100],
+  ]);
+  assert.equal(
+    done,
+    false,
+    "100% does not mean storage has accepted both files",
+  );
+  pending[0].resolve(200);
+  const [pdf, cover] = await staged;
+  assert.match(pdf, /fixture-0$/);
+  assert.match(cover, /fixture-1$/);
+});
+
+test("validates the entire presigned pair before sending bytes and cancels its sibling on failure", async () => {
+  await assert.rejects(
+    uploadFixture((files) => {
+      files[1].upload_url = "https://unexpected.invalid/bucket/file";
+      return files;
+    }).uploadAssets(testPdf, testCover, "file.pdf", 100, {
+      put: () => assert.fail("No PUT should start if either URL is unsafe"),
+    }),
+    /unexpected upload host/,
+  );
+  let cancelled = false;
+  await assert.rejects(
+    uploadFixture().uploadAssets(testPdf, testCover, "file.pdf", 100, {
+      put: (url, body, signal) =>
+        body === testCover
+          ? Promise.resolve(403)
+          : new Promise((_, reject) => {
+              signal.addEventListener("abort", () => {
+                cancelled = true;
+                reject(signal.reason);
+              });
+            }),
+    }),
+    /cover.png \(HTTP 403\)/,
+  );
+  assert.equal(cancelled, true);
+});
