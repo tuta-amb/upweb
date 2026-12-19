@@ -64,3 +64,9 @@ qpdf --check "$UPWEB_OUTPUT/embedded.pdf"
 ```
 
 The browser test runs the real extension against a local test site and saves the cover, PDF, WACZ and byte-range manifest. The static viewer test uses that PDF as a fixture Are.na attachment. It checks byte-exact standalone downloads and full-page ReplayWeb.page rendering with the exact S3 range, direct CDN `200`, and CDN fallback after S3 fails. The tests do not upload or write any real Are.na block.
+
+## Upstream updates
+
+[Sync upstream ArchiveWeb.page](https://github.com/tuta-amb/upweb/actions/workflows/upstream-sync.yaml) checks upstream `main` daily at 8:17 a.m. Eastern and can also be run manually. If there is nothing new, it stops without building. Otherwise it prepares a merge and runs the same extension and viewer CI before pushing the exact tested commit to `main`. The sync run contains both build ZIPs; it does not deploy the viewer. A clean sync never force-pushes or overwrites changes pushed during testing.
+
+A conflict, a workflow/helper change, or a failed check leaves `main` alone and opens a review issue for that upstream commit. The issue links to the run summary and gives the Git steps to reproduce it. Resolve it on a separate branch and open a PR into `main`.

@@ -57,6 +57,7 @@ jobs:
         run: |
           yarn lint
           yarn test:upweb
+          bash .github/scripts/test-upstream-sync.sh
       - name: Download Ruffle assets
         env:
           GH_TOKEN: ${{ github.token }}
