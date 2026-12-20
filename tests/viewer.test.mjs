@@ -12,11 +12,14 @@ const partial = (header = "bytes 5-11/13", body = pdf.subarray(5, 12)) =>
 
 function fixture({ s3, original, url = cdn, proxy = "/arena-attachments/" }) {
   const hits = [];
+  const progress = [];
   return {
     hits,
+    progress,
     run: () =>
       openArchive("123", {
         proxy,
+        onProgress: (state) => progress.push(state),
         fetcher: async (target, { headers, credentials, redirect }) => {
           const key = String(target);
           assert.equal(credentials, "omit");
@@ -94,4 +97,50 @@ test("rejects image URLs before making an attachment request", async () => {
   const f = fixture({ url: "https://images.are.na/123/cover.jpg" });
   await assert.rejects(f.run(), /not an Are.na attachment URL/);
   assert.deepEqual(f.hits, []);
+});
+
+function chunked(parts, init) {
+  return new Response(new ReadableStream({
+    start(controller) {
+      for (const part of parts) controller.enqueue(part);
+      controller.close();
+    },
+  }), init);
+}
+
+test("reports exact byte progress for a ranged response without Content-Length", async () => {
+  const f = fixture({ proxy: "", original: () => chunked(
+    [pdf.subarray(5, 9), pdf.subarray(9, 12)],
+    { status: 206, headers: { "Content-Range": "bytes 5-11/13" } },
+  ) });
+  await verifyArchive(f);
+  assert.deepEqual(f.progress, [
+    { phase: "block" }, { phase: "connect" },
+    ...[0, 4, 7].map((received) => ({ phase: "download", received, total: 7 })),
+  ]);
+});
+
+test("counts the PDF prefix but not its tail when the CDN ignores Range", async () => {
+  const f = fixture({ proxy: "", original: () => chunked(
+    [pdf.subarray(0, 3), pdf.subarray(3, 9), pdf.subarray(9)],
+    { headers: { "Content-Length": String(pdf.length) } },
+  ) });
+  await verifyArchive(f);
+  assert.deepEqual(f.progress, [
+    { phase: "block" }, { phase: "connect" },
+    ...[0, 3, 9, 12].map((received) => ({ phase: "download", received, total: 12 })),
+  ]);
+});
+
+test("resets progress when a failed mirror download falls back to the CDN", async () => {
+  const f = fixture({ s3: () => partial(undefined, pdf.subarray(5, 9)), original: partial });
+  await verifyArchive(f);
+  assert.deepEqual(f.progress, [
+    { phase: "block" }, { phase: "connect" },
+    { phase: "download", received: 0, total: 7 },
+    { phase: "download", received: 4, total: 7 },
+    { phase: "retry" },
+    { phase: "download", received: 0, total: 7 },
+    { phase: "download", received: 7, total: 7 },
+  ]);
 });

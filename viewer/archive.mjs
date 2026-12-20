@@ -45,13 +45,18 @@ function totalFromRange(response) {
   return Number.isSafeInteger(total) && total > 0 ? total : null;
 }
 
-async function readSlice(response, start, length, signal) {
+async function readSlice(response, start, length, signal, onProgress) {
   if (!response.body) throw new Error("The attachment has no data.");
   const reader = response.body.getReader();
   const bytes = new Uint8Array(length);
   let skip = start,
     copied = 0;
+  // A full PDF response may have bytes after the WACZ that replay won't
+  // download. Measure only the bytes we need, including any skipped prefix.
+  const total = start + length;
+  const progress = () => onProgress?.({ phase: "download", received: start - skip + copied, total });
   try {
+    progress();
     while (copied < length) {
       signal.throwIfAborted();
       const { done, value } = await reader.read();
@@ -61,6 +66,7 @@ async function readSlice(response, start, length, signal) {
       const part = value.subarray(offset, offset + length - copied);
       bytes.set(part, copied);
       copied += part.length;
+      progress();
     }
   } finally {
     void reader.cancel().catch(() => {});
@@ -73,7 +79,7 @@ async function readSlice(response, start, length, signal) {
 
 export async function openArchive(
   id,
-  { fetcher = fetch, token, onUnauthorized, proxy = "", signal = new AbortController().signal } = {},
+  { fetcher = fetch, token, onUnauthorized, onProgress, proxy = "", signal = new AbortController().signal } = {},
 ) {
   if (!isID(id)) throw new Error("Enter a valid Are.na block ID.");
   const request = (url, timeout, headers) =>
@@ -85,6 +91,7 @@ export async function openArchive(
       headers,
       signal: AbortSignal.any([signal, AbortSignal.timeout(timeout)]),
     });
+  onProgress?.({ phase: "block" });
   const r = await arenaGET(`/blocks/${id}`, { token, fetcher, signal, onUnauthorized });
   const unavailable = token
     ? "This block was not found or your token cannot access it."
@@ -137,9 +144,10 @@ export async function openArchive(
   let archive;
   if (mirror) {
     try {
+      onProgress?.({ phase: "connect" });
       const r = await request(mirror, 90_000, headers);
       if (hasExactRange(r, start, end - 1)) {
-        archive = await readSlice(r, 0, length, signal);
+        archive = await readSlice(r, 0, length, signal, onProgress);
         pdfSize = totalFromRange(r) ?? pdfSize;
       } else void r.body?.cancel().catch(() => {});
     } catch {
@@ -148,12 +156,13 @@ export async function openArchive(
     }
   }
   if (!archive) {
+    onProgress?.({ phase: mirror ? "retry" : "connect" });
     const r = await request(cdn, 120_000, headers);
     if (hasExactRange(r, start, end - 1)) {
-      archive = await readSlice(r, 0, length, signal);
+      archive = await readSlice(r, 0, length, signal, onProgress);
       pdfSize = totalFromRange(r) ?? pdfSize;
     } else if (r.status === 200)
-      archive = await readSlice(r, start, length, signal);
+      archive = await readSlice(r, start, length, signal, onProgress);
     else {
       void r.body?.cancel().catch(() => {});
       throw new Error(
