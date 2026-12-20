@@ -111,6 +111,47 @@ body.loaded {
 #quick-open label { margin: 0 0 4px; }
 #quick-open input { background: white; color: #161616; border-color: #8d8d8d; }
 #quick-open .entry button { background: #0f62fe; }
+#archive-loading {
+  max-inline-size: 48rem;
+  margin-block: 8px 12px;
+}
+.loaded #archive-loading { margin-inline: 16px; }
+.archive-loading-label {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 12px;
+  margin-block-end: 4px;
+  color: var(--muted);
+}
+#archive-load-bytes { font-variant-numeric: tabular-nums; }
+#archive-load-progress {
+  appearance: none;
+  display: block;
+  inline-size: 100%;
+  block-size: 4px;
+  border: 0;
+  border-radius: 0;
+  background: var(--line);
+  accent-color: var(--link);
+  &::-webkit-progress-inner-element { appearance: none; }
+  &::-webkit-progress-bar { background: transparent; }
+  &::-webkit-progress-value { background: var(--link); }
+  &::-moz-progress-bar { background: var(--link); }
+  &:indeterminate {
+    background: linear-gradient(var(--link), var(--link)) left / 30% 100% no-repeat var(--line);
+    animation: archive-loading 1.5s ease-in-out infinite alternate;
+    &::-webkit-progress-value { background: transparent; }
+    &::-moz-progress-bar { background: transparent; }
+  }
+}
+@keyframes archive-loading { to { background-position: right; } }
+@media (prefers-reduced-motion: reduce) {
+  #archive-load-progress:indeterminate { animation: none; background-position: center; }
+}
+@media (forced-colors: active) {
+  #archive-load-progress { appearance: auto; }
+}
 .loaded #state:not([data-error]) {
   position: absolute;
   inline-size: 1px;

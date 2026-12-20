@@ -401,6 +401,36 @@ function status(message, error = false) {
   $("state").toggleAttribute("data-error", error);
 }
 
+const loadPhases = {
+  block: "Checking the Are.na block…",
+  connect: "Connecting to archive storage…",
+  retry: "Trying Are.na archive storage…",
+  download: "Downloading archive…",
+  replay: "Starting replay…",
+};
+
+function loadProgress(update) {
+  const panel = $("archive-loading");
+  const phase = $("archive-load-phase");
+  const bytes = $("archive-load-bytes");
+  const bar = $("archive-load-progress");
+  panel.hidden = !update;
+  const message = loadPhases[update?.phase] ?? "";
+  if (phase.textContent !== message) phase.textContent = message;
+  if (update?.total) {
+    const { received, total } = update;
+    const count = `${exact.format(received)} / ${exact.format(total)} bytes`;
+    bar.max = total;
+    bar.value = received;
+    bar.setAttribute("aria-valuetext", `${exact.format(received)} of ${exact.format(total)} bytes`);
+    bytes.textContent = count;
+  } else {
+    bar.removeAttribute("value");
+    bar.removeAttribute("aria-valuetext");
+    bytes.textContent = "";
+  }
+}
+
 function setReplayMode(title, id) {
   const loaded = title !== undefined;
   document.body.classList.toggle("loaded", loaded);
@@ -451,20 +481,27 @@ async function load() {
   const request = new AbortController();
   active = request;
   status("");
+  loadProgress();
   if (state) return browse(state, { token, profile, signal: request.signal, onUnauthorized: rejectToken });
   if (!hash) return;
   if (!isID(hash))
     return status("Enter an Are.na block URL or numeric ID.", true);
   $("block").value = hash;
-  status("Checking the block and archive…");
+  let loadPhase;
   try {
     const { title, source, archive, pdfSize, originalPDF } = await openArchive(hash, {
       signal: request.signal,
       proxy,
       token,
       onUnauthorized: rejectToken,
+      onProgress: (update) => {
+        if (request.signal.aborted) return;
+        loadPhase = update.phase;
+        loadProgress(update);
+      },
     });
     request.signal.throwIfAborted();
+    loadProgress({ phase: "replay" });
     objectURL = URL.createObjectURL(archive);
     downloadState = { id: hash, originalPDF, archive };
     setDownload(1, objectURL, `upweb-${hash}.wacz`, archive.size);
@@ -480,7 +517,16 @@ async function load() {
       mountReplay($("replay"), objectURL, source, "./isolated-replay/");
     }
   } catch (error) {
-    if (!request.signal.aborted) status(error.message, true);
+    if (!request.signal.aborted) {
+      const message = error.name === "TimeoutError"
+        ? loadPhase === "block"
+          ? "Are.na took too long to respond. Try opening the archive again."
+          : "The archive download timed out. Check your connection and try again."
+        : error.message;
+      status(message, true);
+    }
+  } finally {
+    if (!request.signal.aborted) loadProgress();
   }
 }
 

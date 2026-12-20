@@ -139,6 +139,13 @@
         </nav>
       </section>
       <p role="status" aria-live="polite" id="state"></p>
+      <div id="archive-loading" hidden>
+        <div class="archive-loading-label">
+          <span id="archive-load-phase" role="status"></span>
+          <span id="archive-load-bytes" aria-hidden="true"></span>
+        </div>
+        <progress id="archive-load-progress" aria-labelledby="archive-load-phase"></progress>
+      </div>
       <p id="replay-note" hidden></p>
       <div id="replay"></div>
     </main>
