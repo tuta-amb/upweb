@@ -18,6 +18,9 @@ const input = (id: string) => $<HTMLInputElement>(id);
 const tab = Number(new URLSearchParams(location.search).get("tab"));
 const debuggee = { tabId: tab };
 const TRANSFER_QUIET_MS = 2_000;
+const byteNumber = new Intl.NumberFormat();
+const byteCount = (loaded: number, total: number) =>
+  `${byteNumber.format(loaded)} / ${byteNumber.format(total)} bytes`;
 const PROCESSING_WINDOW_MS = 30_000;
 const PROCESSING_POLL_MS = 2_000;
 const decoder = (data: string): Uint8Array =>
@@ -432,35 +435,33 @@ async function confirmUpload() {
           return putAsset(...args);
         },
         onAssetProgress: ({ kind, loaded, total, confirmed }) => {
+          const count = byteCount(loaded, total);
           if (kind === "cover") {
-            coverDetail.textContent = confirmed
+            coverDetail.textContent = `${count} · ${confirmed
               ? "Storage confirmed"
               : loaded === total
                 ? "Waiting for storage confirmation…"
-                : "Uploading…";
+                : "Uploading…"}`;
             return;
           }
           window.clearTimeout(quietTimer);
+          if (total > 0) progress.max = total;
+          if (loaded > 0 || confirmed) progress.value = loaded;
           if (confirmed || loaded === total) {
-            progress.value = 100;
-            pdfDetail.textContent = confirmed
+            pdfDetail.textContent = `${count} · ${confirmed
               ? "Storage confirmed"
-              : "Chrome reported 100% · waiting for storage";
+              : "Waiting for storage confirmation…"}`;
             return;
           }
-          if (loaded > 0) {
-            const percent = (100 * loaded) / total;
-            progress.value = percent;
-            pdfDetail.textContent =
-              percent < 1 ? "<1%" : `${Math.floor(percent)}%`;
-          } else {
+          if (loaded > 0) pdfDetail.textContent = count;
+          else {
             status("Uploading to Are.na…");
-            pdfDetail.textContent = "Waiting for Chrome's byte count…";
+            pdfDetail.textContent = `${count} · Waiting for Chrome's byte count…`;
           }
           quietTimer = window.setTimeout(() => {
             // A stalled callback does not tell us whether S3 has the body.
             progress.removeAttribute("value");
-            pdfDetail.textContent = "No recent byte count from Chrome…";
+            pdfDetail.textContent = `${count} · No recent byte count from Chrome…`;
           }, TRANSFER_QUIET_MS);
         },
       },

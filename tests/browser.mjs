@@ -626,7 +626,7 @@ try {
   const pdfDetail = control.locator("#uploadPdfDetail");
   const coverConfirmed = control.locator("#uploadCoverDetail").filter({ hasText: "Storage confirmed" });
   const pdfBar = control.locator("#uploadProgress");
-  const waitingForStorage = pdfDetail.filter({ hasText: /reported 100%.*waiting for storage/i });
+  const waitingForStorage = pdfDetail.filter({ hasText: /bytes.*waiting for storage confirmation/i });
 
   // Hold only the start of the PDF XHR so the cover can finish first. The
   // actual sends, progress events and responses all come from Chromium.
@@ -668,16 +668,26 @@ try {
   await clickUpload();
   const waitForPdfPercent = (min) => control.waitForFunction((floor) => {
     const progress = document.getElementById("uploadProgress");
-    return progress.hasAttribute("value") && progress.value >= floor && progress.value < 100;
+    return progress.hasAttribute("value") && progress.value / progress.max >= floor / 100 && progress.value < progress.max;
   }, min);
   await waitForPdfPercent(10);
   await coverConfirmed.waitFor();
   assert.equal(await signIn.isVisible(), false, "the restored upload is visibly signed in");
+  const uploadCounts = await pdfBar.evaluate((bar) => ({ loaded: bar.value, total: bar.max }));
+  assert.equal(uploadCounts.total, pdf.length);
+  assert.ok(uploadCounts.loaded > 0 && uploadCounts.loaded < uploadCounts.total);
+  assert.match(await pdfDetail.textContent(), /^[\d,]+ \/ [\d,]+ bytes$/);
   await control.screenshot({ path: resolve(files, "upload-progress.png"), fullPage: true });
+  if (process.env.UPWEB_PROGRESS_MOBILE) {
+    const viewport = control.viewportSize();
+    await control.setViewportSize({ width: 390, height: 844 });
+    await control.screenshot({ path: resolve(files, "upload-progress-mobile.png"), fullPage: true });
+    await control.setViewportSize(viewport);
+  }
   await waitForPdfPercent(60);
   await awaitStored();
   await waitingForStorage.waitFor();
-  assert.equal(await pdfBar.getAttribute("value"), "100");
+  assert.equal(await pdfBar.getAttribute("value"), String(pdf.length));
   await noPrematureCreate();
   await control.screenshot({ path: resolve(files, "upload-waiting-for-storage.png"), fullPage: true });
   releaseStorage();
