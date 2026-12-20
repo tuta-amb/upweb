@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { chromium } from "playwright-core";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
+import { setTimeout as delay } from "node:timers/promises";
 import { PDFDocument, PDFName } from "pdf-lib";
 import { mockOAuth } from "./oauth-fixture.mjs";
 
@@ -89,12 +90,22 @@ const server = createServer(async (req, res) => {
     s3Ranges.push(req.headers.range);
     if (!useS3) return res.writeHead(403).end();
     const [, first, last] = /^bytes=(\d+)-(\d+)$/.exec(req.headers.range);
-    return res
-      .writeHead(206, {
-        "Content-Range": `bytes ${first}-${last}/${pdf.length}`,
-        "Content-Length": +last - +first + 1,
-      })
-      .end(pdf.subarray(+first, +last + 1));
+    const body = pdf.subarray(+first, +last + 1);
+    // Pace actual bytes over HTTP so the browser can render intermediate
+    // progress. Don't mock ReadableStream or the viewer's progress callbacks.
+    const slow = s3Ranges.length === 1;
+    if (slow) await delay(300);
+    res.writeHead(206, {
+      "Content-Range": `bytes ${first}-${last}/${pdf.length}`,
+      "Content-Length": body.length,
+    });
+    if (!slow) return res.end(body);
+    const chunk = Math.ceil(body.length / 8);
+    for (let i = 0; i < body.length && !res.destroyed; i += chunk) {
+      res.write(body.subarray(i, i + chunk));
+      await delay(300);
+    }
+    return res.end();
   }
   try {
     if (!/^\/viewer\/(?:[\w.-]+\/)*[\w.-]*$/.test(path))
@@ -300,7 +311,25 @@ try {
     .waitFor();
   await page.getByLabel("Are.na block URL or ID").fill("123");
   await page.getByRole("button", { name: "Open archive" }).click();
+  if (useS3) {
+    const bar = page.getByRole("progressbar");
+    await page.getByText("Connecting to archive storage…").waitFor();
+    assert.equal(await bar.getAttribute("value"), null);
+    await page.waitForFunction(() => {
+      const progress = document.getElementById("archive-load-progress");
+      return progress.value > 0 && progress.value < progress.max;
+    });
+    assert.equal(await bar.getAttribute("max"), String(wacz.length));
+    assert.match(await bar.getAttribute("aria-valuetext"), /^[\d,]+ of [\d,]+ bytes$/);
+    assert.match(await page.locator("#archive-load-bytes").textContent(), /^[\d,]+ \/ [\d,]+ bytes$/);
+    await page.screenshot({ path: `${fixture}/viewer-progress-desktop.png` });
+    const viewport = page.viewportSize();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({ path: `${fixture}/viewer-progress-mobile.png` });
+    await page.setViewportSize(viewport);
+  }
   await page.getByText("Fixture archive", { exact: true }).first().waitFor();
+  await page.locator("#archive-loading").waitFor({ state: "hidden" });
   await checkAreNaBlock(blockLink, 123, { open: mode === "cdn" });
   const downloads = page.getByRole("button", { name: "Download", exact: true });
   const menu = page.getByRole("button", { name: "rwp-na", exact: true });

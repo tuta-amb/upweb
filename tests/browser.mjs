@@ -677,13 +677,12 @@ try {
   assert.equal(uploadCounts.total, pdf.length);
   assert.ok(uploadCounts.loaded > 0 && uploadCounts.loaded < uploadCounts.total);
   assert.match(await pdfDetail.textContent(), /^[\d,]+ \/ [\d,]+ bytes$/);
+  const uploadViewport = control.viewportSize();
+  await control.setViewportSize({ width: 1024, height: 768 });
   await control.screenshot({ path: resolve(files, "upload-progress.png"), fullPage: true });
-  if (process.env.UPWEB_PROGRESS_MOBILE) {
-    const viewport = control.viewportSize();
-    await control.setViewportSize({ width: 390, height: 844 });
-    await control.screenshot({ path: resolve(files, "upload-progress-mobile.png"), fullPage: true });
-    await control.setViewportSize(viewport);
-  }
+  await control.setViewportSize({ width: 390, height: 844 });
+  await control.screenshot({ path: resolve(files, "upload-progress-mobile.png"), fullPage: true });
+  await control.setViewportSize(uploadViewport);
   await waitForPdfPercent(60);
   await awaitStored();
   await waitingForStorage.waitFor();
