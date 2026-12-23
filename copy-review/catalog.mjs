@@ -213,6 +213,7 @@ function codeEntries(source, path, where, add) {
       const visible = text?.replace(/⟪\d+⟫/g, '').trim();
       const prose = /[\p{L}]{2,}[\s][\p{L}]{2,}/u.test(visible) && !/^(?:https?:|[.\/]|function\b|\d+:|use strict)/.test(visible);
       const config = path.endsWith('manifest.json') && node.parent.initializer === node && ['name', 'description', 'default_title'].includes(nameOf(node.parent));
+      const explicit = (path === 'src/upweb/channel-picker.ts' && text === 'Yours') || (path === 'viewer/browse.mjs' && text === 'Are.na');
       const copyConst = ['SORTS','visibility','loadLabels','loadPhaseLabels','phases'].some((key) => {
         for (let n = node.parent; n && !ts.isBlock(n); n = n.parent) {
           if (ts.isVariableDeclaration(n) && nameOf(n) === key) return true;
@@ -220,7 +221,7 @@ function codeEntries(source, path, where, add) {
       });
       const tied = (path === 'viewer/arena.mjs' && text === 'search archives') || (path === 'src/upweb/control.ts' && text === 'visibility unknown');
       const hiddenCode = /^(?:@media |new Promise\(|noopener noreferrer$|allow-scripts |Bearer |[A-Z]+ \u27ea\d+\u27eb$)/.test(visible) || (path.endsWith('manifest.json') && !config);
-      if (!hiddenCode && visible && hasCopy(visible) && (tied || config || copyConst || (kind && (prose || owned || labels.has(kind) || ['textContent','inline text'].includes(kind))) || (owned && prose)) &&
+      if (!hiddenCode && visible && hasCopy(visible) && (tied || config || explicit || copyConst || (kind && (prose || owned || labels.has(kind) || ['textContent','inline text'].includes(kind))) || (owned && prose)) &&
         !/^(?:content-type|[a-z]+\/[\w.+-]+|[#.][\w#.[\]="' -]+|\d+(?:px| MB)|[\w.-]+\.(?:html|js|wacz|pdf))$/i.test(visible)) {
         add({ start, end, text, slots, kind: kind || 'message', where: funcName(node) ?? where, quote: source[start], ...(tied ? { group: `${path}:${text}` } : {}) });
       }
