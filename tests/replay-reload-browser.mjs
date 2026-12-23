@@ -11,7 +11,11 @@ import { firefox } from "playwright-core";
 const fixture = resolve(process.env.UPWEB_OUTPUT || "tests/fixtures");
 const source = JSON.parse(await readFile(join(fixture, "capture.json"), "utf8")).url;
 const archive = await readFile(join(fixture, "archive.wacz"));
-const mount = await readFile(new URL("../viewer/replay.mjs", import.meta.url));
+const fixtureModules = new Map(await Promise.all([
+  ["/replay.mjs", "../viewer/replay.mjs", "text/javascript"],
+  ["/copy/runtime.mjs", "../copy/runtime.mjs", "text/javascript"],
+  ["/copy/strings.json", "../copy/strings.json", "application/json"],
+].map(async ([path, file, type]) => [path, { type, body: await readFile(new URL(file, import.meta.url)) }])));
 const dist = resolve("dist/viewer-replay-host");
 const headers = new Map();
 let pattern;
@@ -48,7 +52,10 @@ const host = createServer(async (req, res) => {
   res.writeHead(200, responseHeaders).end(body);
 });
 const viewer = createServer((req, res) => {
-  if (req.url === "/replay.mjs") return res.writeHead(200, { "Content-Type": js }).end(mount);
+  // The fixture serves the source module directly, whereas production bundles
+  // its registry imports with the viewer. Serve that same dependency graph here.
+  const module = fixtureModules.get(req.url);
+  if (module) return res.writeHead(200, { "Content-Type": module.type }).end(module.body);
   if (req.url === "/fixture.wacz") return res.end(archive);
   if (req.url !== "/") return res.writeHead(404).end();
   res.writeHead(200, { "Content-Type": html }).end(`<!doctype html><title>Isolated replay fixture</title>
