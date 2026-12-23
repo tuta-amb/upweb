@@ -7,4 +7,4 @@ main{max-width:1480px;margin:auto;padding:1.25rem 1.5rem}.tools{display:grid;gri
 dialog{width:min(56rem,calc(100% - 2rem));max-height:calc(100dvh - 2rem);background:var(--layer);color:var(--text);border:1px solid var(--line);padding:1rem}dialog::backdrop{background:#0008}dialog .editor-head{padding:0 0 .75rem}dialog textarea{height:min(44vh,25rem);font-family:ui-monospace,monospace;resize:vertical}#patch-status{overflow-wrap:anywhere}
 @media(max-width:720px){main{padding:.75rem}.tools{grid-template-columns:1fr 1fr;gap:.5rem}.search{grid-column:span 2}.work{display:flex;flex-direction:column}.catalog,.editor,.work>p{width:100%}.catalog-head,.editor-head,.section{padding:.6rem .75rem}#rows{max-height:min(22vh,12rem)}.editor-actions{flex-wrap:wrap}.editor-actions span{flex-basis:100%}}
 
-.editor h1{max-width:100%;overflow-wrap:anywhere;font-size:1.2rem;color:var(--text)}.editor-head>div{min-width:0}#rows button .row-meta{font-family:ui-monospace,monospace}
+.editor h1{max-width:100%;overflow-wrap:anywhere;font:600 1.08rem/1.35 ui-monospace,monospace;color:var(--text)}.editor-head>div{min-width:0}#rows button .row-meta{font-family:ui-monospace,monospace}
