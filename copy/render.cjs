@@ -14,6 +14,7 @@ function lookup(key) {
 // Markers only stand for text or quoted attributes, never HTML or URLs used as
 // navigation targets. Encode edits on the way into the built document.
 function renderCopyHtml(html) {
+  if (html.replace(marker, "").includes("{{copy:")) throw new Error("Malformed UI copy marker");
   return html.replace(marker, (_match, key) => lookup(key).replace(/[&<>"']/g, (c) => entities[c]));
 }
 
