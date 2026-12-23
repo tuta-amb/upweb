@@ -22,7 +22,7 @@ try {
   page.on('pageerror', (error) => errors.push(error.message));
   const url = `http://127.0.0.1:${server.address().port}/`;
   await page.goto(url);
-  await page.getByRole('searchbox').fill('upweb saves a readable PDF');
+  await page.getByRole('searchbox').fill('viewer.home.intro');
   assert.match(await page.locator('#original').innerText(), /upweb saves a readable PDF/);
   await page.getByText('Screen reference', { exact: true }).click();
   assert.ok(await page.locator('#reference-image').evaluate((image) => image.complete && image.naturalWidth > 0));
@@ -32,23 +32,24 @@ try {
   }
   await page.locator('#edit').fill('An example edit.');
   await page.reload();
-  await page.getByRole('searchbox').fill('upweb saves a readable PDF');
+  await page.getByRole('searchbox').fill('viewer.home.intro');
   assert.equal(await page.locator('#edit').inputValue(), 'An example edit.');
   await page.getByRole('button', { name: /Review patch/ }).click();
   const diff = await page.locator('#diff').inputValue();
-  assert.match(diff, /\+\s*An example edit\./);
+  assert.match(diff, /\+\s*"intro": "An example edit\."/);
+  assert.match(diff, /diff --git a\/copy\/strings\.json b\/copy\/strings\.json/);
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download patch' }).click();
   await (await download).saveAs(join(folder, 'upweb-copy.patch'));
   assert.equal(readFileSync(join(folder, 'upweb-copy.patch'), 'utf8'), diff);
-  mkdirSync(join(folder, 'viewer'));
-  writeFileSync(join(folder, 'viewer/index.html'), readFileSync('viewer/index.html'));
+  mkdirSync(join(folder, 'copy'));
+  writeFileSync(join(folder, 'copy/strings.json'), readFileSync('copy/strings.json'));
   execFileSync('git', ['apply', '--check', 'upweb-copy.patch'], { cwd: folder });
   await page.getByRole('button', { name: 'Close patch preview' }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('combobox', { name: 'Surface' }).selectOption('Extension');
   await page.getByRole('searchbox').fill('Saved block');
-  assert.match(await page.locator('#original').innerText(), /Saved block ⟪1⟫/);
+  assert.match(await page.locator('#original').innerText(), /Saved block \$blockId/);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
   await page.locator('#edit').fill('Saved');
   assert.match(await page.locator('#error').innerText(), /Keep each field/);

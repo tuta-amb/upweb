@@ -1,14 +1,13 @@
-import { buildPatch, groupEntries, validation } from './patch.mjs';
+import { buildPatch, validation } from './patch.mjs';
 
 const $ = (id) => document.getElementById(id);
 const datum = (id) => JSON.parse($(id).textContent);
 const catalog = datum('catalog');
 const references = datum('references');
-const grouped = groupEntries(catalog.entries);
-const items = [...grouped].map(([key, [e, ...rest]]) => ({ ...e, key, count: 1 + rest.length }));
+const items = catalog.entries.map((e) => ({ ...e, key: e.id }));
 const byKey = new Map(items.map((entry) => [entry.key, entry]));
 const editor = $('editor'), rows = $('rows'), edit = $('edit');
-const storageKey = 'upweb-copy:drafts:v1';
+const storageKey = 'upweb-copy:registry-drafts:v1';
 let local = true, saved;
 try { saved = JSON.parse(localStorage.getItem(storageKey)); }
 catch { local = false; }
@@ -31,7 +30,7 @@ function create(tag, text, klass) {
 }
 function renderScreens() {
   const before = $('screen').value;
-  const names = [...new Set(items.filter((e) => !$('surface').value || e.surface === $('surface').value).map((e) => e.screen))];
+  const names = [...new Set(items.filter((e) => !$('surface').value || e.locations.some((use) => use.surface === $('surface').value)).flatMap((e) => e.locations.length ? e.locations.filter((use) => !$('surface').value || use.surface === $('surface').value).map((use) => use.screen) : [e.screen]))];
   $('screen').replaceChildren(new Option('All screens', ''), ...names.map((name) => new Option(name, name)));
   if (names.includes(before)) $('screen').value = before;
 }
@@ -42,12 +41,12 @@ function updateCount() {
 }
 function matches(e) {
   const surface = $('surface').value, screen = $('screen').value, filter = $('filter').value;
-  if ((surface && surface !== e.surface) || (screen && screen !== e.screen)) return false;
+  if ((surface || screen) && !e.locations.some((use) => (!surface || use.surface === surface) && (!screen || use.screen === screen))) return false;
   if (filter === 'changed' && !Object.hasOwn(drafts, e.key)) return false;
   if (filter === 'reviewed' && !reviewed.has(e.key)) return false;
   if (filter === 'todo' && reviewed.has(e.key)) return false;
   const term = $('query').value.toLocaleLowerCase().trim();
-  return !term || `${e.text} ${e.where} ${e.screen} ${e.surface} ${e.path} ${drafts[e.key] ?? ''}`.toLocaleLowerCase().includes(term);
+  return !term || `${e.text} ${e.id} ${e.locations.map((u) => `${u.where} ${u.screen} ${u.surface} ${u.path}`).join(" ")} ${drafts[e.key] ?? ''}`.toLocaleLowerCase().includes(term);
 }
 function renderRows(preferred = selected?.key, focusRow = false) {
   filtered = items.filter(matches);
@@ -81,7 +80,7 @@ const placements = {
 };
 const locationName = (e) => placements[e.where] ?? e.where;
 function rowMeta(e) {
-  return `${e.surface} / ${locationName(e)}${Object.hasOwn(drafts, e.key) ? ' · Edited' : reviewed.has(e.key) ? ' · Reviewed' : ''}`;
+  return `${e.id}${Object.hasOwn(drafts, e.key) ? ' · Edited' : reviewed.has(e.key) ? ' · Reviewed' : ''}`;
 }
 function sourceUrl(e) {
   return `https://github.com/tuta-amb/upweb/blob/${catalog.revision}/${e.path}#L${e.line}`;
@@ -117,15 +116,18 @@ function renderSelection(entry) {
   editor.hidden = !entry;
   $('empty').hidden = Boolean(entry);
   if (!entry) return;
-  const { screen, surface, where, kind, key, text, slots } = entry;
-  $('screen-name').textContent = locationName(entry);
-  $('where').textContent = `${surface}${screen === where || surface === screen ? '' : ` / ${screen}`} · ${kind === 'textContent' ? 'text' : kind}${entry.count > 1 ? ` · ${entry.count} linked uses` : ''}`;
+  const { key, text, slots } = entry;
+  const activeUse = entry.locations.find((use) => (!$('surface').value || use.surface === $('surface').value) && (!$('screen').value || use.screen === $('screen').value)) ?? entry;
+  const { screen, surface, where, kind } = activeUse;
+  $('screen-name').textContent = key;
+  $('screen-name').title = locationName(activeUse);
+  $('where').textContent = `${surface}${screen === where || surface === screen ? '' : ` / ${screen}`} · ${kind === 'textContent' ? 'text' : kind}${entry.locations.length > 1 ? ` · ${entry.locations.length} uses` : ''}`;
   $('source').href = sourceUrl(entry);
   $('original').textContent = text;
   edit.value = drafts[key] ?? text;
-  $('fields').textContent = slots?.length ? 'Keep the numbered fields. You can move them.' : '';
-  $('occurrences').replaceChildren(...grouped.get(key).flatMap(sourceContext));
-  const reference = referenceFor(entry);
+  $('fields').textContent = slots?.length ? `Keep ${slots.map((field) => '$' + field).join(', ')}. You can move them.` : '';
+  $('occurrences').replaceChildren(...entry.locations.flatMap(sourceContext));
+  const reference = referenceFor(activeUse);
   $('reference').hidden = !reference;
   $('reference').open = false;
   const image = $('reference-image');
@@ -189,7 +191,7 @@ $('export').onclick = () => {
   const summary = $('patch-status'), output = $('diff'), button = $('download');
   output.value = '';
   button.disabled = true;
-  if (invalid.length) summary.textContent = `Fix numbered fields in ${invalid.length} draft${invalid.length === 1 ? '' : 's'} before exporting. First: ${invalid[0].text}`;
+  if (invalid.length) summary.textContent = `Fix named fields in ${invalid.length} draft${invalid.length === 1 ? '' : 's'} before exporting. First: ${invalid[0].id}`;
   else {
     try {
       output.value = buildPatch(catalog, drafts);

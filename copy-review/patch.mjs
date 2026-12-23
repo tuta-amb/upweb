@@ -1,67 +1,13 @@
-const fieldToken = /⟪([1-9]\d*)⟫/g;
-const escapeMarkup = (text) => text.replace(/[&<>"'`$\\\r\n]/g, (c) => `&#${c.codePointAt(0)};`);
-const escapeTemplate = (text) => JSON.stringify(text).slice(1, -1).replace(/`|\$\{/g, '\\$&');
-
 export function validation(entry, replacement) {
   if (typeof replacement !== 'string') return 'Enter text.';
   if (replacement.length > 8000) return 'Use 8,000 characters or fewer.';
   if (replacement.includes('\0')) return 'Remove the null character.';
-  const want = entry.slots?.length ?? 0;
-  const slots = [...replacement.matchAll(fieldToken)].map((match) => Number(match[1]));
-  if (want !== slots.length || new Set(slots).size !== want || slots.some((slot) => slot > want)) {
-    return want ? `Keep each field (${Array.from({ length: want }, (_, i) => `⟪${i + 1}⟫`).join(', ')}) once.` : 'This string does not have any fields.';
+  const slots = [...replacement.matchAll(/\$\$|\$([a-zA-Z][a-zA-Z0-9_]*)/g)].flatMap((m) => m[1] ? [m[1]] : []).sort();
+  const want = [...entry.slots].sort();
+  if (slots.length !== want.length || slots.some((slot, i) => slot !== want[i])) {
+    return want.length ? `Keep each field (${want.map((name) => '$' + name).join(', ')}).` : 'This string does not have any fields.';
   }
   return '';
-}
-
-export function groupEntries(entries) {
-  const groups = new Map();
-  for (const entry of entries) {
-    const key = entry.group ?? entry.id;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(entry);
-  }
-  return groups;
-}
-
-function replacements(source, entries) {
-  const roots = [];
-  const stack = [];
-  for (const { entry, text } of entries.sort((a, b) => a.entry.start - b.entry.start || b.entry.end - a.entry.end)) {
-    const item = { ...entry, text, children: [] };
-    while (stack.length && stack.at(-1).end <= item.start) stack.pop();
-    const parent = stack.at(-1);
-    if (parent) {
-      if (!parent.slots?.some(({ start, end }) => start <= item.start && end >= item.end)) {
-        throw new Error(`These edits overlap: ${parent.path}:${parent.line} and ${item.path}:${item.line}`);
-      }
-      parent.children.push(item);
-    } else roots.push(item);
-    stack.push(item);
-  }
-  function render(item) {
-    if (!item.quote) return escapeMarkup(item.text);
-    if (item.quote !== '`') return JSON.stringify(item.text);
-    const fragments = item.text.split(fieldToken);
-    let out = '`';
-    for (let i = 0; i < fragments.length; i++) {
-      if (i % 2 === 0) out += escapeTemplate(fragments[i]);
-      else {
-        const { start, end } = item.slots[Number(fragments[i]) - 1];
-        out += '${' + slice(start, end, item.children.filter((c) => start <= c.start && end >= c.end)) + '}';
-      }
-    }
-    return out + '`';
-  }
-  function slice(start, end, items) {
-    let out = '';
-    for (const item of items) {
-      out += source.slice(start, item.start) + render(item);
-      start = item.end;
-    }
-    return out + source.slice(start, end);
-  }
-  return roots.map((item) => ({ start: item.start, end: item.end, value: render(item) }));
 }
 
 function diffFile(path, source, changes) {
@@ -106,20 +52,13 @@ function diffFile(path, source, changes) {
 }
 
 export function buildPatch(catalog, drafts) {
-  const files = new Map();
-  for (const [key, entries] of groupEntries(catalog.entries)) {
-    if (!Object.hasOwn(drafts, key)) continue;
-    const text = drafts[key];
-    for (const entry of entries) {
-      if (text === entry.text) continue;
-      const error = validation(entry, text);
-      if (error) throw new Error(`${entry.path}:${entry.line}: ${error}`);
-      if (!files.has(entry.path)) files.set(entry.path, []);
-      files.get(entry.path).push({ entry, text });
-    }
-  }
-  return [...files].map(([path, entries]) => {
-    const source = catalog.sourceByPath[path];
-    return diffFile(path, source, replacements(source, entries));
-  }).join('');
+  const path = 'copy/strings.json';
+  const changes = catalog.entries.flatMap((entry) => {
+    if (!Object.hasOwn(drafts, entry.id) || drafts[entry.id] === entry.text) return [];
+    const text = drafts[entry.id];
+    const error = validation(entry, text);
+    if (error) throw new Error(`${entry.id}: ${error}`);
+    return [{ start: entry.start, end: entry.end, value: JSON.stringify(text) }];
+  });
+  return changes.length ? diffFile(path, catalog.sourceByPath[path], changes) : '';
 }

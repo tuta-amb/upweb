@@ -1,24 +1,18 @@
-# upweb copy review
+# Review upweb UI copy
 
-Edit viewer and extension copy in the browser. The page shows existing text, its screen or state, the exact source location, and screenshots for common flows. Changes stay in the current browser until you export a Git patch. Nothing changes on the site or in the extension until someone applies the patch and merges it.
+The product copy lives in [`copy/strings.json`](../copy/strings.json). Edit it directly, or use the static editor to see the path, current wording and replacement side by side. The editor shows references to each key and can export a Git patch that touches only the registry. Drafts stay in your browser.
 
 ```sh
 corepack yarn install --immutable
 node copy-review/build.mjs
 ```
 
-Open `dist/upweb-copy-review.html`. You can pass a different output path. It is one static HTML file; no server, login, localization library, or tokens needed. Serve it over HTTP for reliable browser draft storage. Rebuild from the current checkout whenever UI copy changes. The catalog is generated, not maintained as a second set of strings. It scans first-party HTML, TypeScript/JavaScript literals, Lit templates, and the extension manifest, including new files under `viewer/`, `src/ui/`, `src/ext/`, `src/upweb/`, and `static/upweb-*.html`. It excludes Electron, browser chrome, captured sites, third-party libraries, and text supplied by the Are.na API. Rare branch messages have source context even when screenshots are not available.
+Open `dist/upweb-copy-review.html` or pass a different output path and serve that file. Rebuild it after registry changes. It reads the registry directly; it does not guess what is UI copy by scanning for prose. The only source scan finds references to known keys for context. New keys show up on the next build.
 
-The scanner recognizes text nodes, common accessibility attributes, and common string-writing patterns. For a new feature, use plain HTML text, a template literal, or a literal in a text/status/error assignment. If copy is assembled in an unfamiliar way, extend `catalog.mjs` and add a case in `tests/copy-review.test.mjs`. Drafts for unchanged copy carry across rebuilds in the same browser; a draft attached to changed source wording does not silently attach to the new wording.
+## Adding copy
 
-In the editor, keep numbered fields like `⟪1⟫`. They stand for runtime values, not text to replace. Duplicated text is separate when it appears in different places. A few values used as both copy and logic are grouped and patched together. For a downloaded patch:
+Name the key by what it does, for example `extension.capture.upload.confirmButton`. In JavaScript and TypeScript, use `STRINGS.extension.capture.upload.confirmButton`. Use `formatCopy(STRINGS.viewer.archive.download.progressBytes, { received, total })` for `$received` and `$total`. In static HTML use `{{copy:viewer.home.intro}}` in text or quoted attributes. Use `$$` for a literal dollar sign in a formatted message, and keep the named fields intact when rewriting it. URLs, IDs, flags, and content from Are.na are not copy. The inherited ArchiveWeb.page UI keeps its existing strings; only the fork's branding and added copy are registered there.
 
-```sh
-git apply --check upweb-copy.patch
-git apply upweb-copy.patch
-git diff
-```
+The viewer and extension builds resolve the HTML placeholders and escape them as text. Tests check that every key has a reference, every reference has a key, and named fields match their call sites. For editor exports, preview `git apply --check upweb-copy.patch` and then run `git apply upweb-copy.patch` in your checkout. Read the diff before committing it.
 
-Run `node --test tests/copy-review.test.mjs` for scanner and patch tests, including application with Git. Existing viewer and extension builds are unchanged.
-
-This tool was generated with AI. The patch generator is tested against Git, and the editor is checked in Chromium. Read the diff before applying a patch.
+This tool was generated with AI. The patch is tested with Git and the editor is checked in Chromium.
