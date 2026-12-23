@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>upweb · Edit UI copy</title>
+  <style>/* CSS */</style>
+</head>
+<body>
+  <header><strong>upweb</strong><span>Edit UI copy</span><button id="export" type="button" disabled>Review patch <span id="edit-count">0</span></button></header>
+  <main>
+    <section class="tools" aria-label="Find strings">
+      <label class="search">Find copy<input id="query" type="search" placeholder="Text, screen or source file" autocomplete="off" spellcheck="false"></label>
+      <label>Surface<select id="surface"><option value="">All</option><option>Viewer</option><option>Extension</option></select></label>
+      <label>Screen<select id="screen"><option value="">All screens</option></select></label>
+      <label>Status<select id="filter"><option value="">All strings</option><option value="todo">Not reviewed</option><option value="changed">Edited</option><option value="reviewed">Reviewed</option></select></label>
+    </section>
+    <div class="work">
+      <section class="catalog" aria-label="Strings"><div class="catalog-head"><span id="result-count" role="status"></span><span id="store"></span></div><div id="rows"></div></section>
+      <section class="editor" id="editor" aria-label="Edit selected string" hidden>
+        <div class="editor-head"><div><p id="where"></p><h1 id="screen-name"></h1></div><a id="source" target="_blank" rel="noreferrer">Source ↗</a></div>
+        <div class="section"><h2>Current text</h2><p id="original" dir="auto"></p></div>
+        <div class="section replacement"><label for="edit">Replacement</label><textarea id="edit" spellcheck="true" dir="auto" aria-describedby="fields error"></textarea><p id="fields" class="muted"></p><div id="error" role="status"></div><div class="editor-actions"><span id="state" class="muted" role="status"></span><button id="reset" class="ghost" type="button">Reset</button><button id="next" type="button">Mark reviewed →</button></div></div>
+        <details class="section" id="reference" hidden><summary>Screen reference</summary><p id="reference-caption" class="muted"></p><img id="reference-image" alt=""><a id="live" target="_blank" rel="noreferrer">Open viewer ↗</a></details>
+        <details class="section"><summary>Source context</summary><div id="occurrences"></div></details>
+      </section>
+      <p id="empty" class="muted" hidden>No strings match.</p>
+    </div>
+  </main>
+  <dialog id="review"><form method="dialog"><div class="editor-head"><div><p>upweb</p><h2>Review patch</h2></div><button class="ghost" value="cancel" aria-label="Close patch preview">Close</button></div><p id="patch-status" role="status"></p><label for="diff">Git diff</label><textarea id="diff" readonly spellcheck="false"></textarea><p class="muted">Nothing is uploaded here. Download the patch, then send it back for review or run <code>git apply --check upweb-copy.patch</code> and <code>git apply upweb-copy.patch</code> in your checkout.</p><button id="download" type="button">Download patch</button></form></dialog>
+  <script id="catalog" type="application/json">/* CATALOG */</script>
+  <script id="references" type="application/json">/* REFERENCES */</script>
+  <script>/* JS */</script>
+</body>
+</html>

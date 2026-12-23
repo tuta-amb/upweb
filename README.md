@@ -110,3 +110,7 @@ The browser test runs the real extension against a local test site and saves the
 [Sync upstream ArchiveWeb.page](https://github.com/tuta-amb/upweb/actions/workflows/upstream-sync.yaml) checks upstream `main` daily at 8:17 a.m. Eastern and can also be run manually. If there is nothing new, it stops without building. Otherwise it prepares a merge and runs the same extension and viewer CI before pushing the exact tested commit to `main`. The sync run contains the extension, viewer, and separate replay host ZIPs; it does not deploy the viewer. A clean sync never force-pushes or overwrites changes pushed during testing.
 
 A conflict, a workflow/helper change, or a failed check leaves `main` alone and opens a review issue for that upstream commit. The issue links to the run summary and gives the Git steps to reproduce it. Resolve it on a separate branch and open a PR into `main`.
+
+### Review UI copy
+
+Run `node copy-review/build.mjs` after installing dependencies and open `dist/upweb-copy-review.html`. See [copy review](copy-review/README.md) for details.
