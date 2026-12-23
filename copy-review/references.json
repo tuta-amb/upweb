@@ -1,0 +1,11 @@
+{
+  "home": { "caption": "Viewer home.", "url": "https://rwp-na.stag.lol/" },
+  "search": { "caption": "Viewer search, signed out.", "url": "https://rwp-na.stag.lol/#search" },
+  "channel": { "caption": "Viewer channel form.", "url": "https://rwp-na.stag.lol/#channel" },
+  "signin": { "caption": "Viewer sign-in dialog. No account used.", "url": "https://rwp-na.stag.lol/#sign-in" },
+  "archive": { "caption": "Archive replay header. The archived page comes from the selected block." },
+  "download": { "caption": "Archive download menu. The links depend on the selected block." },
+  "popup": { "caption": "Extension toolbar popup." },
+  "capture": { "caption": "Extension capture controls. A demo title and URL stand in for the page being captured." },
+  "upload": { "caption": "Extension Save panel. Fixture only; no upload or account used." }
+}

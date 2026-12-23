@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import ts from 'typescript';
@@ -46,6 +46,29 @@ const groups = {
     'src/ui/upload.ts': 'Classic upload',
   },
 };
+function sourceGroups(root) {
+  const out = structuredClone(groups);
+  const roots = [
+    ['Viewer', 'viewer', /\.(?:html|mjs|js)$/],
+    ['Extension', 'src/upweb', /\.(?:html|mjs|ts)$/],
+    ['Extension', 'src/ext', /\.(?:html|mjs|ts)$/],
+    ['Extension', 'src/ui', /\.(?:html|mjs|ts)$/],
+    ['Extension', 'static', /^upweb-.*\.html$/],
+  ];
+  for (const [surface, dir, match] of roots) {
+    const scan = (folder) => {
+      for (const entry of readdirSync(new URL(`${folder}/`, root), { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+        const path = `${folder}/${entry.name}`;
+        if (entry.isDirectory() && dir !== 'static') scan(path);
+        else if (entry.isFile() && match.test(entry.name) && !/\.d\.[cm]?ts$|(?:^|\/)(?:build|replay-isolation|replay-retire)\.[cm]?js$/.test(path)) {
+          out[surface][path] ??= entry.name;
+        }
+      }
+    };
+    scan(dir);
+  }
+  return out;
+}
 const labels = new Set(['alt', 'aria-label', 'aria-description', 'aria-valuetext', 'placeholder', 'title']);
 const tags = /<!--[\s\S]*?-->|<![^>]*>|<\/?[a-z][\w:-]*(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi;
 const attr = /(?:^|\s)([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/gd;
@@ -211,14 +234,19 @@ export function collect(root) {
   const sourceByPath = {};
   const entries = [];
   const used = new Set();
-  for (const [surface, paths] of Object.entries(groups)) {
+  const occurrences = new Map();
+  for (const [surface, paths] of Object.entries(sourceGroups(root))) {
     for (const [path, screen] of Object.entries(paths)) {
       const raw = readFileSync(new URL(path, root), 'utf8');
       sourceByPath[path] = raw;
       const add = (entry) => {
-        const id = `${path}:${entry.start}`;
-        if (used.has(id)) return;
-        used.add(id);
+        const position = `${path}:${entry.start}`;
+        if (used.has(position)) return;
+        used.add(position);
+        const anchor = JSON.stringify([path, entry.where, entry.kind, entry.text]);
+        const occurrence = 1 + (occurrences.get(anchor) ?? 0);
+        occurrences.set(anchor, occurrence);
+        const id = createHash('sha256').update(`${anchor}:${occurrence}`).digest('hex').slice(0, 24);
         entries.push({ ...entry, id, path, surface, screen, line: coords(raw, entry.start) });
       };
       if (path.endsWith('.html')) htmlEntries(raw, 0, screen, add);
