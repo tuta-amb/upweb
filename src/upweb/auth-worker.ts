@@ -1,3 +1,4 @@
+import { STRINGS } from "../../copy/runtime.mjs";
 import { REPLAY } from "./arena.mjs";
 import { viewerPage, withViewer } from "./backup-worker";
 import { credentialID } from "./credential.mjs";
@@ -174,7 +175,7 @@ async function currentSession(useRemembered: boolean): Promise<Result> {
   if (tokens.length > 1)
     return {
       error:
-        "More than one Are.na account is signed in. Sign out in the extra viewer tabs before uploading.",
+        STRINGS.extension.capture.signIn.moreThanOneAreNaAccountIsSigned,
     };
   if (tokens.length) return { token: tokens[0] };
   if (viewers.length || !useRemembered) return {};
@@ -253,7 +254,7 @@ export function setupAreNaSignIn() {
       if (sender.tab?.incognito) {
         reply({
           error:
-            "Are.na sign-in is available only in a regular browser window.",
+            STRINGS.extension.capture.signIn.areNaSignInIsAvailableOnlyIn,
         });
         return;
       }
@@ -271,7 +272,7 @@ export function setupAreNaSignIn() {
       } else return;
       void operation.then(reply, () =>
         reply({
-          error: "Could not reach the Are.na viewer sign-in. Try again.",
+          error: STRINGS.extension.capture.signIn.couldNotReachTheAreNaViewerSign,
         }),
       );
       return true;

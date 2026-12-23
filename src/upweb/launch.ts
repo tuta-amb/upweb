@@ -1,3 +1,4 @@
+import { STRINGS } from "../../copy/runtime.mjs";
 export {};
 const status = document.querySelector<HTMLElement>("#state")!;
 
@@ -8,7 +9,7 @@ document.querySelector<HTMLButtonElement>("#open")!.onclick = async () => {
       currentWindow: true,
     });
     if (!tab?.id || !/^https?:\/\//i.test(tab.url ?? ""))
-      throw new Error("Open a regular website first.");
+      throw new Error(STRINGS.extension.popup.openARegularWebsiteFirst);
     await chrome.windows.create({
       url: chrome.runtime.getURL(`upweb-control.html?tab=${tab.id}`),
       type: "popup",

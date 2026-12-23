@@ -1,3 +1,4 @@
+import { STRINGS } from "../../copy/runtime.mjs";
 // XHR exposes native upload byte counts but has no redirect: "error".
 // Block Location responses from the approved storage endpoint before the
 // browser can resend a capture. Scope this guard to this extension's own PUTs.
@@ -34,7 +35,7 @@ export function putAsset(
     const xhr = new XMLHttpRequest();
     const abort = () => xhr.abort();
     const error = () =>
-      reject(new Error("Could not upload to Are.na storage. Try again."));
+      reject(new Error(STRINGS.extension.capture.upload.couldNotUploadToAreNaStorageTry));
     xhr.upload.onprogress = ({ loaded }) => progress(loaded);
     xhr.upload.onload = () => progress(body.size);
     xhr.open("PUT", url.href);
@@ -49,8 +50,8 @@ export function putAsset(
       reject(
         new Error(
           signal.reason?.name === "TimeoutError"
-            ? "The Are.na storage upload timed out. Try again."
-            : "The Are.na storage upload stopped.",
+            ? STRINGS.extension.capture.upload.theAreNaStorageUploadTimedOutTry
+            : STRINGS.extension.capture.upload.theAreNaStorageUploadStopped,
         ),
       );
     };

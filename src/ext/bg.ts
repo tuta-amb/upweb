@@ -1,3 +1,4 @@
+import { STRINGS } from "../../copy/runtime.mjs";
 import { BrowserRecorder } from "./browser-recorder";
 import { setupAreNaSignIn } from "../upweb/auth-worker";
 import { setupViewerBackup } from "../upweb/backup-worker";
@@ -340,10 +341,10 @@ chrome.runtime.onMessage.addListener((message: { upweb?: string; tab: number; ti
 });
 
 async function captureCommand({ upweb, tab, title, coll }: { upweb?: string; tab: number; title?: string; coll?: string }) {
-  if (!Number.isInteger(tab) || tab < 1) throw new Error("Invalid capture tab.");
+  if (!Number.isInteger(tab) || tab < 1) throw new Error(STRINGS.extension.capture.worker.invalidCaptureTab);
   if (upweb === "start") {
-    if (self.recorders[tab]?.running) throw new Error("This tab is already recording.");
-    const { name } = await collLoader.initNewColl({ title: title || "upweb capture" });
+    if (self.recorders[tab]?.running) throw new Error(STRINGS.extension.capture.worker.thisTabIsAlreadyRecording);
+    const { name } = await collLoader.initNewColl({ title: title || STRINGS.extension.capture.worker.upwebCapture });
     const error = await startRecorder(tab, { collId: name, autorun: false });
     if (error) throw error;
     return { coll: name };
@@ -356,7 +357,7 @@ async function captureCommand({ upweb, tab, title, coll }: { upweb?: string; tab
     for (const rec of related) await rec.detach();
     return { stopped: true };
   }
-  throw new Error("Unknown upweb action.");
+  throw new Error(STRINGS.extension.capture.worker.unknownUpwebAction);
 }
 
 // ===========================================================================

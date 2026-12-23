@@ -1,3 +1,4 @@
+import { STRINGS } from "../../copy/runtime.mjs";
 import { REPLAY } from "./arena.mjs";
 import {
   BACKUP_DEFAULTS,
@@ -32,7 +33,7 @@ function waitForViewer(id: number) {
       chrome.tabs.onUpdated.removeListener(onUpdate);
       chrome.tabs.onRemoved.removeListener(onRemoval);
       if (ready) resolve();
-      else reject(new Error("Could not open rwp-na for settings backup."));
+      else reject(new Error(STRINGS.extension.capture.backup.couldNotOpenRwpNaForSettings));
     }
     const onUpdate = (
       updated: number,
@@ -72,7 +73,7 @@ export async function withViewer<T>(
         url: REPLAY,
         active: false,
       });
-      if (typeof tab.id !== "number") throw new Error("Could not open rwp-na.");
+      if (typeof tab.id !== "number") throw new Error(STRINGS.extension.capture.backup.couldNotOpenRwpNa);
       const tabId = Number(tab.id);
       temporary = id = tabId;
       await waitForViewer(tabId);
@@ -120,7 +121,7 @@ async function onViewer(action: ViewerAction, data = "", open = true) {
       args: [viewerOrigin, BACKUP_KEY, action, data],
     });
     if (injected?.result === undefined)
-      throw new Error("Could not reach rwp-na settings storage.");
+      throw new Error(STRINGS.extension.capture.backup.couldNotReachRwpNaSettingsStorage);
     return injected.result as string | null;
   }, open);
 }
@@ -217,7 +218,7 @@ export function setupViewerBackup() {
           enabled: state[FLAG] === true,
           clearPending: state[FLAG] === "delete",
           error:
-            "Could not reach backup storage on rwp-na. Your local settings are unchanged.",
+            STRINGS.extension.capture.backup.couldNotReachBackupStorageOnRwp,
         });
       });
       return true;

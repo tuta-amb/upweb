@@ -1,6 +1,6 @@
 {
-  "name": "upweb",
-  "description": "Save web pages as PDFs with replayable web archives. Save locally or upload to Are.na.",
+  "name": "{{copy:shared.brand.name}}",
+  "description": "{{copy:extension.manifest.description}}",
   "version": "$VERSION",
   "permissions": [
     "debugger",
@@ -37,7 +37,7 @@
       "16": "icons/upweb-16.png",
       "32": "icons/upweb-32.png"
     },
-    "default_title": "upweb",
+    "default_title": "{{copy:shared.brand.name}}",
     "default_popup": "upweb-launch.html"
   },
   "web_accessible_resources": [

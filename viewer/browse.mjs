@@ -1,3 +1,4 @@
+import { STRINGS, formatCopy } from "../copy/runtime.mjs";
 import { isID } from "../src/upweb/arena.mjs";
 import {
   SORTS, blockPageURL, channelPageURL, hasScope, hasSort, identifyChannel, identifyUserID, listOwnedChannels, resolveChannel, searchArchives,
@@ -60,14 +61,14 @@ form.addEventListener("submit", (event) => {
   const rawRef = $("channel-ref").value.trim();
   const ref = current.view === "channel" ? identifyChannel(rawRef) : "";
   if (current.view === "channel" && !ref) {
-    status("Enter an Are.na channel URL, slug, or ID.", true);
+    status(STRINGS.viewer.search.enterAnAreNaChannelURLSlugOr, true);
     $("channel-ref").focus();
     return;
   }
   const rawUser = $("browse-user").value.trim();
   const user = identifyUserID(rawUser);
   if (rawUser && !user) {
-    status("Enter a numeric Are.na user ID.", true);
+    status(STRINGS.viewer.search.enterANumericAreNaUserID, true);
     $("browse-user").focus();
     return;
   }
@@ -99,7 +100,7 @@ function card(block, index) {
   cover.className = "result-cover";
   const fallback = document.createElement("span");
   fallback.className = "pdf-label";
-  fallback.textContent = "PDF";
+  fallback.textContent = STRINGS.viewer.search.pDF;
   cover.append(fallback);
   const src = coverURL(block);
   if (src) {
@@ -117,12 +118,12 @@ function card(block, index) {
   label.className = "result-label";
   const title = document.createElement("strong");
   title.id = `result-title-${index}`;
-  title.textContent = block.title || block.attachment.filename || `Block ${block.id}`;
+  title.textContent = block.title || block.attachment.filename || formatCopy(STRINGS.viewer.search.blockFallbackTitle, { id: block.id });
   title.title = title.textContent;
   const details = document.createElement("small");
   const date = new Date(block.created_at || NaN);
   const owner = block.user?.name;
-  details.textContent = [owner || "Are.na", !Number.isNaN(+date) && dates.format(date)]
+  details.textContent = [owner || STRINGS.viewer.search.areNa, !Number.isNaN(+date) && dates.format(date)]
     .filter(Boolean).join(" · ");
   label.append(title, details);
   link.append(cover, label);
@@ -134,7 +135,7 @@ function card(block, index) {
     arenaLink.href = arenaPage;
     arenaLink.target = "_blank";
     arenaLink.rel = "noopener noreferrer";
-    arenaLink.textContent = "On Are.na";
+    arenaLink.textContent = STRINGS.viewer.archive.onAreNaLink;
     arenaLink.setAttribute("aria-describedby", title.id);
     item.append(arenaLink);
   }
@@ -147,7 +148,7 @@ function pagination(state, meta) {
   const hasPrevious = previous > 0 && previous === state.page - 1;
   const hasNext = next === state.page + 1;
   $("pages").hidden = !(hasPrevious || hasNext);
-  $("page-label").textContent = `Page ${numbers.format(state.page)}`;
+  $("page-label").textContent = formatCopy(STRINGS.viewer.search.pageLabel, { page: numbers.format(state.page) });
   for (const [id, page, enabled] of [
     ["previous-page", previous, hasPrevious], ["next-page", next, hasNext],
   ]) {
@@ -165,7 +166,7 @@ function channelRow(channel) {
   const title = document.createElement("strong");
   title.textContent = channel.title;
   const details = document.createElement("small");
-  const visibility = { public: "Public", closed: "Closed", private: "Private" };
+  const visibility = { public: STRINGS.viewer.search.public, closed: STRINGS.viewer.search.closed, private: STRINGS.viewer.search.private };
   details.textContent = [channel.id, Object.hasOwn(visibility, channel.visibility) && visibility[channel.visibility]]
     .filter(Boolean).join(" · ");
   link.append(title, details);
@@ -188,17 +189,17 @@ export function clearBrowseResults() {
 }
 
 async function browseMyChannels(state, options) {
-  if (!options.token) return status("Sign in to Are.na to see your channels.");
-  status("Loading your channels…");
+  if (!options.token) return status(STRINGS.viewer.search.signInToAreNaToSeeYour);
+  status(STRINGS.viewer.search.loadingYourChannels);
   const profile = await options.profile;
   options.signal.throwIfAborted();
-  if (!profile) return status("Could not verify your Are.na account. Open the account menu to retry.", true);
+  if (!profile) return status(STRINGS.viewer.search.couldNotVerifyYourAreNaAccountOpen, true);
   const { channels, meta } = await listOwnedChannels({ userID: profile.id, page: state.page }, options);
   options.signal.throwIfAborted();
   $("owned-channels").replaceChildren(...channels.map(channelRow));
   status(channels.length
-    ? `${numbers.format(channels.length)} ${channels.length === 1 ? "channel" : "channels"} on this page.`
-    : "No channels owned by this account on this page.");
+    ? formatCopy(STRINGS.viewer.search.ownedChannelsCount, { count: numbers.format(channels.length), channelLabel: channels.length === 1 ? STRINGS.viewer.search.channel : STRINGS.viewer.search.channels })
+    : STRINGS.viewer.search.noChannelsOwnedByThisAccountOn);
   pagination({ view: state.view, page: state.page }, meta);
 }
 
@@ -206,7 +207,7 @@ export async function browse(state, options) {
   const channelView = state.view === "channel";
   const ownedView = state.view === "my-channels";
   current = state;
-  $("browse-title").textContent = ownedView ? "My channels" : channelView ? "View an Are.na channel" : "Search archives";
+  $("browse-title").textContent = ownedView ? STRINGS.viewer.header.myChannelsLink : channelView ? STRINGS.viewer.search.viewAnAreNaChannel : STRINGS.viewer.search.heading;
   $("browse-note").hidden = ownedView;
   form.hidden = ownedView;
   $("results").hidden = ownedView;
@@ -224,7 +225,7 @@ export async function browse(state, options) {
     return await browseArchives(state, options, channelView);
   } catch (error) {
     if (!options.signal.aborted) status(
-      error instanceof TypeError ? "Could not connect to Are.na. Try again shortly." : error.message,
+      error instanceof TypeError ? STRINGS.viewer.search.couldNotConnectToAreNaTryAgain : error.message,
       true,
     );
   }
@@ -232,30 +233,30 @@ export async function browse(state, options) {
 
 async function browseArchives(state, options, channelView) {
   if (channelView && !state.ref)
-    return status("Enter a channel to browse its archives.");
+    return status(STRINGS.viewer.search.enterAChannelToBrowseItsArchives);
   if (!options.token)
-    return status("Sign in to Are.na to search. Are.na requires Premium for this feature.");
+    return status(STRINGS.viewer.search.signInToAreNaToSearchAreNa);
   if (state.sort === "random" && !state.seed) state.seed = nextSeed();
   const userID = state.user ? identifyUserID(state.user) : undefined;
-  if (userID === null) return status("Enter a numeric Are.na user ID.", true);
-  status(channelView ? "Opening channel…" : "Searching Are.na…");
+  if (userID === null) return status(STRINGS.viewer.search.enterANumericAreNaUserID, true);
+  status(channelView ? STRINGS.viewer.search.openingChannel : STRINGS.viewer.search.searchingAreNa);
   let channelID;
   if (channelView) {
     const ref = identifyChannel(state.ref);
     // A numeric ID already is the search filter; it doesn't need a slug lookup.
-    const channel = isID(ref) ? { id: ref, title: `Channel ${ref}` } : await resolveChannel(ref, options);
+    const channel = isID(ref) ? { id: ref, title: formatCopy(STRINGS.viewer.search.channelFallbackTitle, { channel: ref }) } : await resolveChannel(ref, options);
     options.signal.throwIfAborted();
     channelID = channel.id;
     $("browse-title").textContent = channel.title;
-    status("Searching channel…");
+    status(STRINGS.viewer.search.searchingChannel);
   }
   const { blocks, meta } = await searchArchives({ ...state, channelID, userID }, options);
   options.signal.throwIfAborted();
   $("results").replaceChildren(...blocks.map(card));
   const count = Number(meta?.total_count);
   const label = blocks.length && Number.isSafeInteger(count) && count >= blocks.length
-    ? `${numbers.format(blocks.length)} shown · ${numbers.format(count)} ${count === 1 ? "match" : "matches"}`
-    : blocks.length ? `${numbers.format(blocks.length)} on this page` : "No upweb archives found on this page";
-  status(`${label}.`);
+    ? formatCopy(STRINGS.viewer.search.totalMatches, { shown: numbers.format(blocks.length), total: numbers.format(count), matchLabel: count === 1 ? STRINGS.viewer.search.match : STRINGS.viewer.search.matches })
+    : blocks.length ? formatCopy(STRINGS.viewer.search.pageCount, { count: numbers.format(blocks.length) }) : STRINGS.viewer.search.empty;
+  status(formatCopy(STRINGS.viewer.search.statusPunctuation, { status: label }));
   pagination(state, meta);
 }

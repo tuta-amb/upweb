@@ -8,7 +8,7 @@
     <meta name="upweb-replay-host" content="https://sandbox-rwp-na.stag.lol/" />
     <meta name="upweb-remember-token" content="enabled" />
     <meta name="upweb-oauth-redirect" content="https://rwp-na.stag.lol/oauth" />
-    <title>rwp-na · Replay an Are.na archive</title>
+    <title>{{copy:viewer.home.pageTitle}}</title>
     <link rel="stylesheet" href="./upweb.css" />
     <link rel="stylesheet" href="./viewer.css" />
     <script data-cfasync="false" src="./isolated-replay/ui.js" defer></script>
@@ -16,126 +16,124 @@
   </head>
   <body>
     <header id="viewer-header">
-      <a class="brand" id="landing-brand" href="#" aria-label="rwp-na home">rwp-na</a>
+      <a class="brand" id="landing-brand" href="#" aria-label="{{copy:viewer.header.homeLinkLabel}}">{{copy:viewer.header.brand}}</a>
       <div id="landing-nav">
-        <nav id="viewer-nav" aria-label="Viewer">
-          <a id="search-link" href="#search">Search</a>
-          <a id="channel-link" href="#channel">Channel</a>
-          <a id="my-channels-link" href="#my-channels" hidden>My channels</a>
+        <nav id="viewer-nav" aria-label="{{copy:viewer.navLabel}}">
+          <a id="search-link" href="#search">{{copy:viewer.header.searchLink}}</a>
+          <a id="channel-link" href="#channel">{{copy:viewer.header.channelLink}}</a>
+          <a id="my-channels-link" href="#my-channels" hidden>{{copy:viewer.header.myChannelsLink}}</a>
         </nav>
         <button class="token-button" id="token-button" type="button">
           <img id="token-avatar" width="20" height="20" alt="" referrerpolicy="no-referrer" hidden />
-          <span id="token-label">Sign in to Are.na</span>
+          <span id="token-label">{{copy:shared.areNa.signIn}}</span>
         </button>
       </div>
       <div id="archive-info" hidden>
         <div class="header-dropdown archive-menu">
-          <button class="header-control archive-brand" id="archive-menu-button" type="button" aria-expanded="false" aria-controls="archive-menu-panel">rwp-na <svg class="archive-icon chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg></button>
+          <button class="header-control archive-brand" id="archive-menu-button" type="button" aria-expanded="false" aria-controls="archive-menu-panel">{{copy:viewer.header.brand}} <svg class="archive-icon chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg></button>
           <div class="header-panel" id="archive-menu-panel" hidden>
-            <a id="archive-home" href="#">Home</a>
+            <a id="archive-home" href="#">{{copy:viewer.header.homeLink}}</a>
           </div>
         </div>
         <span id="archive-title"></span>
-        <a class="header-control" id="archive-arena" target="_blank" rel="noopener noreferrer" aria-describedby="archive-title" hidden><span>On Are.na</span><svg class="archive-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5l-6 6m-.5-5H3.5v9h9V9" /></svg></a>
+        <a class="header-control" id="archive-arena" target="_blank" rel="noopener noreferrer" aria-describedby="archive-title" hidden><span>{{copy:viewer.archive.onAreNaLink}}</span><svg class="archive-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5l-6 6m-.5-5H3.5v9h9V9" /></svg></a>
       </div>
       <div id="archive-actions" hidden>
         <div class="header-dropdown">
-          <button class="header-control archive-download" id="download-button" type="button" aria-expanded="false" aria-controls="download-panel">Download <svg class="archive-icon chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg></button>
-          <div class="header-panel" id="download-panel" aria-label="Archive downloads" hidden>
-            <a id="download-pdf" aria-disabled="true"><span>PDF <small>With embedded WACZ</small></span><span id="size-pdf" class="download-size"></span></a>
-            <a id="download" aria-label="Download archive (.wacz)"><span>WACZ <small>Web archive only</small></span><span id="size-wacz" class="download-size"></span></a>
-            <a id="download-plain" aria-disabled="true"><span>Plain PDF <small>WACZ removed</small></span><span id="size-plain" class="download-size"></span></a>
+          <button class="header-control archive-download" id="download-button" type="button" aria-expanded="false" aria-controls="download-panel">{{copy:viewer.archive.download.label}} <svg class="archive-icon chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg></button>
+          <div class="header-panel" id="download-panel" aria-label="{{copy:viewer.archive.downloads}}" hidden>
+            <a id="download-pdf" aria-disabled="true"><span>{{copy:viewer.archive.pDF}} <small>{{copy:viewer.archive.withEmbeddedWACZ}}</small></span><span id="size-pdf" class="download-size"></span></a>
+            <a id="download" aria-label="{{copy:viewer.archive.download.archiveWacz}}"><span>{{copy:viewer.archive.wACZ}} <small>{{copy:viewer.archive.webArchiveOnly}}</small></span><span id="size-wacz" class="download-size"></span></a>
+            <a id="download-plain" aria-disabled="true"><span>{{copy:viewer.archive.plainPDF}} <small>{{copy:viewer.archive.wACZRemoved}}</small></span><span id="size-plain" class="download-size"></span></a>
             <p id="download-status" role="status" hidden></p>
           </div>
         </div>
         <div class="header-dropdown">
-          <button class="header-control archive-open" id="open-button" type="button" aria-expanded="false" aria-controls="quick-open">Open new block</button>
+          <button class="header-control archive-open" id="open-button" type="button" aria-expanded="false" aria-controls="quick-open">{{copy:viewer.archive.quickOpenMenu}}</button>
           <div class="header-panel" id="quick-open" hidden></div>
         </div>
       </div>
     </header>
     <dialog id="token-dialog" aria-labelledby="token-title">
       <form id="token-form" method="dialog">
-        <h2 id="token-title">Are.na sign-in</h2>
-        <p id="token-help" class="muted">Are.na will ask for permission to open private archives and upload from the upweb extension.</p>
+        <h2 id="token-title">{{copy:viewer.signIn.dialogTitle}}</h2>
+        <p id="token-help" class="muted">{{copy:viewer.signIn.permission}}</p>
         <div id="remember-option" hidden>
-          <label><input type="checkbox" id="remember-token" /> Remember sign-in on this browser</label>
+          <label><input type="checkbox" id="remember-token" /> {{copy:viewer.signIn.rememberSignInOnThisBrowser}}</label>
         </div>
         <p id="remember-status" class="muted" hidden></p>
         <p id="token-profile" role="status" hidden></p>
         <p id="token-error" role="alert" hidden></p>
         <div class="row">
-          <button type="submit" value="save">Continue to Are.na</button>
-          <button class="secondary" type="button" id="token-retry" hidden>Retry profile check</button>
-          <button class="secondary" type="button" id="token-clear" hidden>Sign out</button>
-          <button class="secondary" type="button" id="token-cancel">Cancel</button>
+          <button type="submit" value="save">{{copy:viewer.signIn.continueToAreNa}}</button>
+          <button class="secondary" type="button" id="token-retry" hidden>{{copy:viewer.signIn.retryProfileCheck}}</button>
+          <button class="secondary" type="button" id="token-clear" hidden>{{copy:viewer.signIn.signOut}}</button>
+          <button class="secondary" type="button" id="token-cancel">{{copy:viewer.signIn.cancel}}</button>
         </div>
       </form>
     </dialog>
     <main>
       <section id="intro">
-        <h1>Replay an Are.na archive</h1>
+        <h1>{{copy:viewer.home.heading}}</h1>
         <p>
-          upweb saves a readable PDF and the original site capture in one Are.na
-          block. The block records where the WACZ starts in the PDF and how long
-          it is, so you can replay it here or download the archive on its own.
+          {{copy:viewer.home.intro}}
         </p>
-        <p><a href="https://github.com/tuta-amb/upweb">upweb on GitHub</a></p>
+        <p><a href="https://github.com/tuta-amb/upweb">{{copy:viewer.upwebOnGitHub}}</a></p>
       </section>
       <div id="landing-open">
         <form id="open">
-          <label for="block">Are.na block URL or ID</label>
+          <label for="block">{{copy:viewer.archive.openForm.inputLabel}}</label>
           <div class="entry">
             <input
               id="block"
               name="block"
-              placeholder="https://www.are.na/block/123456"
+              placeholder="{{copy:viewer.archive.openForm.inputPlaceholder}}"
               autocomplete="off"
               required
-            /><button type="submit">Open archive</button>
+            /><button type="submit">{{copy:viewer.archive.openButton}}</button>
           </div>
         </form>
       </div>
       <section id="browse" aria-labelledby="browse-title" hidden>
         <div class="browse-heading">
-          <h1 id="browse-title">Search archives</h1>
-          <a id="channel-arena" target="_blank" rel="noopener noreferrer" aria-describedby="browse-title" hidden>On Are.na</a>
+          <h1 id="browse-title">{{copy:viewer.search.heading}}</h1>
+          <a id="channel-arena" target="_blank" rel="noopener noreferrer" aria-describedby="browse-title" hidden>{{copy:viewer.archive.onAreNaLink}}</a>
         </div>
-        <p id="browse-note" class="muted browse-note">Only upweb PDFs with web archives.</p>
+        <p id="browse-note" class="muted browse-note">{{copy:viewer.search.note}}</p>
         <form id="browse-form">
           <div id="channel-field" hidden>
-            <label for="channel-ref">Are.na channel URL, slug, or ID</label>
-            <input id="channel-ref" placeholder="e.g. web-archives" autocomplete="off" maxlength="300" />
+            <label for="channel-ref">{{copy:viewer.search.areNaChannelURLSlugOrID}}</label>
+            <input id="channel-ref" placeholder="{{copy:viewer.search.channelPlaceholder}}" autocomplete="off" maxlength="300" />
           </div>
           <div class="browse-controls">
             <div class="browse-query">
-              <label for="browse-query">Search terms</label>
-              <input id="browse-query" type="search" placeholder="All archives" maxlength="300" />
+              <label for="browse-query">{{copy:viewer.search.searchTerms}}</label>
+              <input id="browse-query" type="search" placeholder="{{copy:viewer.search.allArchives}}" maxlength="300" />
             </div>
             <div class="browse-user">
-              <label for="browse-user">User ID (optional)</label>
-              <input id="browse-user" inputmode="numeric" autocomplete="off" maxlength="15" placeholder="e.g. 12345" />
+              <label for="browse-user">{{copy:viewer.search.userIDOptional}}</label>
+              <input id="browse-user" inputmode="numeric" autocomplete="off" maxlength="15" placeholder="{{copy:viewer.search.userIdPlaceholder}}" />
             </div>
             <div>
-              <label for="browse-scope">Scope</label>
+              <label for="browse-scope">{{copy:viewer.search.scopeLabel}}</label>
               <select id="browse-scope">
-                <option value="all">All</option>
-                <option value="my">Mine</option>
-                <option value="following">Following</option>
+                <option value="all">{{copy:viewer.search.scopeAll}}</option>
+                <option value="my">{{copy:viewer.search.scopeMine}}</option>
+                <option value="following">{{copy:viewer.search.scopeFollowing}}</option>
               </select>
             </div>
             <div>
-              <label for="browse-sort">Sort</label>
+              <label for="browse-sort">{{copy:viewer.search.sortLabel}}</label>
               <select id="browse-sort"></select>
             </div>
-            <button type="submit">Search</button>
+            <button type="submit">{{copy:viewer.header.searchLink}}</button>
           </div>
         </form>
         <p role="status" aria-live="polite" id="browse-state"></p>
-        <ul id="results" aria-label="Archives" class="results"></ul>
-        <ul id="owned-channels" aria-label="Owned channels" hidden></ul>
-        <nav id="pages" aria-label="Result pages" hidden>
-          <a id="previous-page" hidden>Previous</a><span id="page-label"></span><a id="next-page" hidden>Next</a>
+        <ul id="results" aria-label="{{copy:viewer.archive.s}}" class="results"></ul>
+        <ul id="owned-channels" aria-label="{{copy:viewer.search.ownedChannels}}" hidden></ul>
+        <nav id="pages" aria-label="{{copy:viewer.search.resultPages}}" hidden>
+          <a id="previous-page" hidden>{{copy:viewer.search.previous}}</a><span id="page-label"></span><a id="next-page" hidden>{{copy:viewer.search.next}}</a>
         </nav>
       </section>
       <p role="status" aria-live="polite" id="state"></p>

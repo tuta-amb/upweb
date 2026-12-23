@@ -2,6 +2,7 @@
 /* eslint @typescript-eslint/no-var-requires: "off" */
 
 const path = require("path");
+const { renderCopyHtml, renderCopyJson } = require("./copy/render.cjs");
 const webpack = require("webpack");
 const MiniCssExtractPlugin = require("mini-css-extract-plugin");
 const GenerateJsonPlugin = require("generate-json-webpack-plugin");
@@ -16,6 +17,10 @@ const WARCIO_PACKAGE = require("./node_modules/warcio/package.json");
 const BANNER = `[name].js is part of the Webrecorder ArchiveWeb.page (https://archiveweb.page) Copyright (C) 2020-${new Date().getFullYear()}, Webrecorder Software. Licensed under the Affero General Public License v3.`;
 
 const manifest = require("./src/ext/manifest.json");
+
+const upwebPages = new Set(["upweb-launch.html", "upweb-control.html", "popup.html"]);
+const renderStaticCopy = (content, absolutePath) =>
+  upwebPages.has(path.basename(absolutePath)) ? renderCopyHtml(content.toString("utf8")) : content;
 
 const defaultDefines = {
   __AWP_VERSION__: JSON.stringify(AWP_PACKAGE.version),
@@ -201,15 +206,15 @@ function sharedBuild(
 
 // ===========================================================================
 const extensionWebConfig = (env, argv) => {
-  const generateManifest = (_name, value) =>
-    value === "$VERSION" ? AWP_PACKAGE.version : value;
+  const generateManifest = (name, value) =>
+    value === "$VERSION" ? AWP_PACKAGE.version : renderCopyJson(name, value);
 
   const plugins = [
     new GenerateJsonPlugin("manifest.json", manifest, generateManifest, 2),
   ];
 
   const copy = [
-    { from: "static", to: "./", globOptions: { ignore: ["**/static/icon.png"] } },
+    { from: "static", to: "./", globOptions: { ignore: ["**/static/icon.png"] }, transform: renderStaticCopy },
     { from: "src/assets/brand/upweb", to: "icons/" },
     { from: "src/assets/brand/upweb/upweb-128.png", to: "icon.png" },
     { from: "node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2", to: "fonts/" },
@@ -236,7 +241,7 @@ const electronWebConfig = (env, argv) => {
   };
 
   const copy = [
-    { from: "static/", to: "./" },
+    { from: "static/", to: "./", transform: renderStaticCopy },
     { from: "ruffle", to: "./ruffle/" },
     { from: "src/electron/rec-window.html", to: "" },
   ];

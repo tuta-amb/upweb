@@ -1,3 +1,4 @@
+import { STRINGS } from "../copy/runtime.mjs";
 export const CLIENT_ID = "W8L72tvl4ulSJ34IY0L56zAF1oXDCBfYiHLw1lniKZM";
 export const TX_KEY = "upweb.arena.oauth.pending.v1";
 export const SAVED_KEY = "upweb.arena.oauth.saved.v1";
@@ -45,11 +46,11 @@ export function consumeCallback(redirect) {
   if (!pending || !/^[\w-]{43}$/.test(pending.verifier) ||
       !/^[\w-]{43}$/.test(pending.state) || !Number.isFinite(pending.expires) || pending.expires < Date.now() ||
       params.getAll("state").length !== 1 || pending.state !== params.get("state"))
-    return { error: "This sign-in request expired or didn't start in this tab. Try again." };
-  if (params.has("error")) return { error: "Are.na sign-in was canceled or denied. Try again when ready." };
+    return { error: STRINGS.viewer.signIn.thisSignInRequestExpiredOrDidn };
+  if (params.has("error")) return { error: STRINGS.viewer.signIn.areNaSignInWasCanceledOrDenied };
   const code = params.get("code");
   if (!code || params.getAll("code").length !== 1 || code.length > 2048)
-    return { error: "Are.na did not return a valid sign-in code. Try again." };
+    return { error: STRINGS.viewer.signIn.areNaDidNotReturnAValidSign };
   return { code, verifier: pending.verifier, remember: pending.remember === true, revision: pending.revision };
 }
 
@@ -69,10 +70,10 @@ export async function exchangeCode(redirect, { code, verifier }) {
       redirect_uri: redirect,
     }),
   });
-  if (!response.ok) throw new Error("Are.na could not finish sign-in. Try again.");
+  if (!response.ok) throw new Error(STRINGS.viewer.signIn.areNaCouldNotFinishSignInTry);
   const result = await response.json();
   if (!validToken(result.access_token) || !/^bearer$/i.test(result.token_type) ||
       typeof result.scope !== "string" || !result.scope.split(/\s+/).includes("write"))
-    throw new Error("Are.na didn't grant upload access. Sign in again and allow write access.");
+    throw new Error(STRINGS.viewer.signIn.areNaDidnTGrantUploadAccessSign);
   return result.access_token;
 }

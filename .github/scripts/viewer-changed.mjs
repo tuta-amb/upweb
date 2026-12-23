@@ -28,7 +28,7 @@ if (![base, head].every((ref) => /^[0-9a-f]{40}$/.test(ref ?? ""))) {
 if (base === "0".repeat(40)) {
   console.log("true");
 } else {
-  const files = spawnSync("git", ["diff", "--quiet", base, head, "--", "viewer/", "static/upweb.css"]);
+  const files = spawnSync("git", ["diff", "--quiet", base, head, "--", "viewer/", "static/upweb.css", "copy/"]);
   if (files.status !== 0 && files.status !== 1) {
     throw new Error(files.error?.message ?? files.stderr.toString());
   }

@@ -1,8 +1,15 @@
-import { copyFile, mkdir } from "node:fs/promises";
+import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import copy from "../copy/render.cjs";
 
 const root = new URL("../", import.meta.url);
 const dest = new URL("dist/viewer/", root);
 const host = new URL("dist/viewer-replay-host/", root);
+async function copyAsset(from, to, target) {
+  const source = new URL(from, root);
+  const output = new URL(to, target);
+  if (from.endsWith(".html")) return writeFile(output, copy.renderCopyHtml(await readFile(source, "utf8")));
+  return copyFile(source, output);
+}
 await Promise.all(
   ["isolated-replay/", "replay/", "fonts/"].map((path) =>
     mkdir(new URL(path, dest), { recursive: true }),
@@ -53,7 +60,7 @@ const assets = {
 };
 await Promise.all(
   Object.entries(assets).map(([from, to]) =>
-    copyFile(new URL(from, root), new URL(to, dest)),
+    copyAsset(from, to, dest),
   ),
 );
 
@@ -74,7 +81,7 @@ const hostAssets = {
   "node_modules/replaywebpage/LICENSE": "LICENSE",
 };
 await Promise.all(Object.entries(hostAssets).map(([from, to]) =>
-  copyFile(new URL(from, root), new URL(to, host)),
+  copyAsset(from, to, host),
 ));
 
 await copyFile(new URL("node_modules/replaywebpage/ui.js", root), new URL("player/ui.js", host));
