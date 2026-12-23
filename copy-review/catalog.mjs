@@ -138,7 +138,7 @@ function htmlEntries(html, offset, location, add, template = false, visibleInter
 
 const nameOf = (node) => node?.name?.text;
 const exprName = (node) => node && (node.name?.text ?? (ts.isIdentifier(node) ? node.text : ''));
-const displayNames = /^(?:textContent|innerText|title|placeholder|alt|label|description|default_title|failureMsg|statusText|errorMessage|SORTS|visibility|loadLabels|unavailable|notRecordingMessage|defaultFilename|rememberIssue|message|error)$/;
+const displayNames = /^(?:textContent|innerText|title|placeholder|alt|label|description|default_title|failureMsg|collTitle|statusText|errorMessage|SORTS|visibility|loadLabels|unavailable|notRecordingMessage|defaultFilename|rememberIssue|message|error)$/;
 const apiActions = /^(apiError|expect|requireOK|checked|assertOK)$/;
 const messageCalls = /^(?:Error|TypeError|status|tokenError|showSignIn|setError|alert|confirm|prompt|reject|Option|sendError|reportError)$/;
 const literal = (n) => ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n) || ts.isTemplateExpression(n);
@@ -213,7 +213,7 @@ function codeEntries(source, path, where, add) {
       const visible = text?.replace(/⟪\d+⟫/g, '').trim();
       const prose = /[\p{L}]{2,}[\s][\p{L}]{2,}/u.test(visible) && !/^(?:https?:|[.\/]|function\b|\d+:|use strict)/.test(visible);
       const config = path.endsWith('manifest.json') && node.parent.initializer === node && ['name', 'description', 'default_title'].includes(nameOf(node.parent));
-      const explicit = (path === 'src/upweb/channel-picker.ts' && text === 'Yours') || (path === 'viewer/browse.mjs' && text === 'Are.na');
+      const explicit = (path === 'src/upweb/channel-picker.ts' && text === 'Yours') || (path === 'viewer/browse.mjs' && text === 'Are.na') || (path === 'src/ui/app.ts' && text === 'ArchiveWeb.page' && funcName(node) === 'constructor');
       const copyConst = ['SORTS','visibility','loadLabels','loadPhaseLabels','phases'].some((key) => {
         for (let n = node.parent; n && !ts.isBlock(n); n = n.parent) {
           if (ts.isVariableDeclaration(n) && nameOf(n) === key) return true;
