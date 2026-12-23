@@ -63,7 +63,7 @@ function renderRows(preferred = selected?.key, focusRow = false) {
     fragment.append(button);
   }
   rows.replaceChildren(fragment);
-  if (current?.key !== selected?.key) renderSelection(current);
+  renderSelection(current);
   if (focusRow) active?.focus({ preventScroll: true });
 }
 const placements = {
@@ -119,7 +119,7 @@ function renderSelection(entry) {
   const { key, text, slots } = entry;
   const activeUse = entry.locations.find((use) => (!$('surface').value || use.surface === $('surface').value) && (!$('screen').value || use.screen === $('screen').value)) ?? entry;
   const { screen, surface, where, kind } = activeUse;
-  $('screen-name').textContent = key;
+  $('screen-name').replaceChildren(...key.split('.').flatMap((part, i) => i ? ['.', document.createElement('wbr'), part] : [part]));
   $('screen-name').title = locationName(activeUse);
   $('where').textContent = `${surface}${screen === where || surface === screen ? '' : ` / ${screen}`} · ${kind === 'textContent' ? 'text' : kind}${entry.locations.length > 1 ? ` · ${entry.locations.length} uses` : ''}`;
   $('source').href = sourceUrl(entry);
