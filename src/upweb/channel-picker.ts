@@ -1,3 +1,4 @@
+import { STRINGS } from "../../copy/runtime.mjs";
 import type { arena, ChannelSuggestion } from "./arena.mjs";
 
 const DEBOUNCE_MS = 300;
@@ -45,12 +46,12 @@ export function setupChannelPicker(
         name.textContent = item.title;
         const detail = document.createElement("small");
         detail.textContent = [
-          item.owned ? "Yours" : item.owner,
+          item.owned ? STRINGS.extension.capture.channelPicker.yours : item.owner,
           item.visibility,
           item.slug,
         ]
           .filter(Boolean)
-          .join(" · ");
+          .join(STRINGS.extension.capture.channelPicker.detailSeparator);
         el.append(name, detail);
         el.onmousedown = (event) => event.preventDefault();
         el.onclick = () => choose(item);
@@ -72,7 +73,7 @@ export function setupChannelPicker(
       try {
         const account = await getAccount();
         if (pending.signal.aborted || !account) return;
-        hint.textContent = "Searching Are.na…";
+        hint.textContent = STRINGS.extension.capture.channelPicker.searchingAreNa;
         const { items, premiumSearchUnavailable } =
           await account.suggestChannels(query, {
             signal: pending.signal,
@@ -83,16 +84,16 @@ export function setupChannelPicker(
         hint.textContent = ownedOnly
           ? items.length
             ? ""
-            : "No owned channels match. You can still enter a slug or ID."
+            : STRINGS.extension.capture.channelPicker.noOwnedChannelsMatchYouCanStill
           : premiumSearchUnavailable
-            ? "Showing your channels. Site-wide search requires Are.na Premium."
+            ? STRINGS.extension.capture.channelPicker.showingYourChannelsSiteWideSearchRequires
             : items.length
               ? ""
-              : "No matches. You can still enter a slug or ID.";
+              : STRINGS.extension.capture.channelPicker.noMatchesYouCanStillEnterA;
       } catch {
         if (!pending.signal.aborted)
           hint.textContent =
-            "Channel search failed. Check your Are.na sign-in or enter a slug or ID.";
+            STRINGS.extension.capture.channelPicker.channelSearchFailedCheckYourAreNaSign;
       }
     }, DEBOUNCE_MS);
   }

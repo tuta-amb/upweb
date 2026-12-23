@@ -1,9 +1,10 @@
+import { STRINGS } from "../copy/runtime.mjs";
 const ACTIVATION_TIMEOUT = 5000;
 const CHECK_TIMEOUT = 1500;
-const unknown = "An unrecognized service worker is blocking remembered sign-in. You can still sign in for this tab.";
-const controlled = "A service worker controls this viewer, so remembered sign-in is off. You can still sign in for this tab.";
-const busy = "The old replay worker is retired, but an old replay is still open. Close the other replay tabs and reload this viewer.";
-const retry = "Could not retire the old replay worker yet. Reload this viewer to try again.";
+const unknown = STRINGS.viewer.signIn.migration.anUnrecognizedServiceWorkerIsBlockingRemembered;
+const controlled = STRINGS.viewer.signIn.migration.aServiceWorkerControlsThisViewerSo;
+const busy = STRINGS.viewer.signIn.migration.theOldReplayWorkerIsRetiredBut;
+const retry = STRINGS.viewer.signIn.migration.couldNotRetireTheOldReplayWorker;
 
 async function waitForActivation(registration, scriptURL) {
   const deadline = performance.now() + ACTIVATION_TIMEOUT;
@@ -12,7 +13,7 @@ async function waitForActivation(registration, scriptURL) {
     if (worker?.scriptURL === scriptURL && worker.state === "activated") return worker;
     await new Promise((done) => setTimeout(done, 50));
   } while (performance.now() < deadline);
-  throw new Error("Retirement worker did not activate");
+  throw new Error(STRINGS.viewer.signIn.migration.retirementWorkerDidNotActivate);
 }
 
 function checkClients(worker) {
@@ -24,7 +25,7 @@ function checkClients(worker) {
       port1.close();
       port2.close();
       if (typeof result === "boolean") resolve(result);
-      else reject(new Error("Retirement worker did not confirm its clients"));
+      else reject(new Error(STRINGS.viewer.signIn.migration.retirementWorkerDidNotConfirmItsClients));
     }
     port1.onmessage = ({ data }) => finish(data);
     try { worker.postMessage("upweb:legacy-replay-idle", [port2]); }

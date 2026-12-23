@@ -1,3 +1,4 @@
+import { STRINGS, formatCopy } from "../copy/runtime.mjs";
 import { MAX_CAP, isID } from "../src/upweb/arena.mjs";
 import { arenaGET, isUpwebPDF } from "./arena.mjs";
 
@@ -8,7 +9,7 @@ function attachmentURL(value) {
     url.username ||
     url.password
   ) {
-    throw new Error("This is not an Are.na attachment URL.");
+    throw new Error(STRINGS.viewer.archive.thisIsNotAnAreNaAttachmentURL);
   }
   return url;
 }
@@ -46,7 +47,7 @@ function totalFromRange(response) {
 }
 
 async function readSlice(response, start, length, signal, onProgress) {
-  if (!response.body) throw new Error("The attachment has no data.");
+  if (!response.body) throw new Error(STRINGS.viewer.archive.theAttachmentHasNoData);
   const reader = response.body.getReader();
   const bytes = new Uint8Array(length);
   let skip = start,
@@ -60,7 +61,7 @@ async function readSlice(response, start, length, signal, onProgress) {
     while (copied < length) {
       signal.throwIfAborted();
       const { done, value } = await reader.read();
-      if (done) throw new Error("The PDF ends before the declared WACZ range.");
+      if (done) throw new Error(STRINGS.viewer.archive.thePDFEndsBeforeTheDeclaredWACZ);
       const offset = Math.min(value.length, skip);
       skip -= offset;
       const part = value.subarray(offset, offset + length - copied);
@@ -72,7 +73,7 @@ async function readSlice(response, start, length, signal, onProgress) {
     void reader.cancel().catch(() => {});
   }
   if (bytes[0] !== 80 || bytes[1] !== 75 || bytes[2] !== 3 || bytes[3] !== 4) {
-    throw new Error("The declared PDF range does not start with a WACZ ZIP.");
+    throw new Error(STRINGS.viewer.archive.theDeclaredPDFRangeDoesNotStart);
   }
   return new Blob([bytes], { type: "application/wacz" });
 }
@@ -81,7 +82,7 @@ export async function openArchive(
   id,
   { fetcher = fetch, token, onUnauthorized, onProgress, proxy = "", signal = new AbortController().signal } = {},
 ) {
-  if (!isID(id)) throw new Error("Enter a valid Are.na block ID.");
+  if (!isID(id)) throw new Error(STRINGS.viewer.archive.enterAValidAreNaBlockID);
   const request = (url, timeout, headers) =>
     fetcher(url, {
       credentials: "omit",
@@ -94,22 +95,22 @@ export async function openArchive(
   onProgress?.({ phase: "block" });
   const r = await arenaGET(`/blocks/${id}`, { token, fetcher, signal, onUnauthorized });
   const unavailable = token
-    ? "This block was not found or your token cannot access it."
-    : "This block was not found or is not public. Sign in to Are.na to open private blocks.";
+    ? STRINGS.viewer.archive.thisBlockWasNotFoundOrYour
+    : STRINGS.viewer.archive.thisBlockWasNotFoundOrIs;
   if (r.status === 401 && token)
-    throw new Error("Are.na rejected this sign-in. Sign in again to open private blocks.");
+    throw new Error(STRINGS.viewer.archive.areNaRejectedThisSignInSignIn);
   if ([401, 403, 404].includes(r.status)) throw new Error(unavailable);
   if (r.status === 429)
-    throw new Error("Are.na is limiting requests. Try again in a minute.");
-  if (!r.ok) throw new Error("Could not read the Are.na block.");
+    throw new Error(STRINGS.viewer.archive.areNaIsLimitingRequestsTryAgainIn);
+  if (!r.ok) throw new Error(STRINGS.viewer.archive.couldNotReadTheAreNaBlock);
   const block = await r.json();
   if (!token && block.visibility !== "public") throw new Error(unavailable);
   if (block.state === "processing")
     throw new Error(
-      "Are.na is still processing this block. Try again shortly.",
+      STRINGS.viewer.archive.areNaIsStillProcessingThisBlockTry,
     );
   if (block.state === "failed")
-    throw new Error("Are.na could not process the attachment.");
+    throw new Error(STRINGS.viewer.archive.areNaCouldNotProcessTheAttachment);
   const {
     wacz_start: start,
     wacz_length: length,
@@ -119,7 +120,7 @@ export async function openArchive(
     !isUpwebPDF(block) || !pdf?.url
   ) {
     throw new Error(
-      "This block does not contain an upweb PDF with a WACZ archive.",
+      STRINGS.viewer.archive.thisBlockDoesNotContainAnUpweb,
     );
   }
   const end = start + length;
@@ -134,7 +135,7 @@ export async function openArchive(
     end > MAX_CAP ||
     (pdfSize !== null && end > pdfSize)
   ) {
-    throw new Error("This block has an invalid WACZ byte range.");
+    throw new Error(STRINGS.viewer.archive.thisBlockHasAnInvalidWACZByte);
   }
   const cdn = attachmentURL(pdf.url);
   // The public mirror is never used for private files. The CDN gets the exact
@@ -167,15 +168,15 @@ export async function openArchive(
       void r.body?.cancel().catch(() => {});
       throw new Error(
         [401, 403, 404].includes(r.status) && block.visibility !== "public"
-          ? "Are.na granted access to the block, but the attachment URL did not allow replay."
-          : "The Are.na CDN did not return the requested PDF bytes.",
+          ? STRINGS.viewer.archive.areNaGrantedAccessToTheBlockBut
+          : STRINGS.viewer.archive.theAreNaCDNDidNotReturnThe,
       );
     }
   }
   let original;
   const originalPDF = () => original ??= (async () => {
     const response = await request(cdn, 120_000);
-    if (response.status !== 200 || !response.body) throw new Error("Could not download the original PDF.");
+    if (response.status !== 200 || !response.body) throw new Error(STRINGS.viewer.archive.couldNotDownloadTheOriginalPDF);
     const reader = response.body.getReader();
     const parts = [];
     let size = 0;
@@ -185,19 +186,19 @@ export async function openArchive(
         const { value, done } = await reader.read();
         if (done) break;
         size += value.length;
-        if (size > MAX_CAP) throw new Error("The PDF is too large to download here.");
+        if (size > MAX_CAP) throw new Error(STRINGS.viewer.archive.thePDFIsTooLargeToDownload);
         parts.push(value);
       }
     } finally { void reader.cancel().catch(() => {}); }
     const blob = new Blob(parts, { type: "application/pdf" });
     if (size < end || (pdfSize !== null && size !== pdfSize) || await blob.slice(0, 5).text() !== "%PDF-") {
-      throw new Error("The attachment did not match the original PDF.");
+      throw new Error(STRINGS.viewer.archive.theAttachmentDidNotMatchTheOriginal);
     }
     return blob;
   })().catch((error) => { original = undefined; throw error; });
   return {
     originalPDF,
-    title: block.title || `Block ${id}`,
+    title: block.title || formatCopy(STRINGS.viewer.archive.blockFallbackTitle, { blockId: id }),
     source:
       typeof block.source?.url === "string" &&
       /^https?:\/\//i.test(block.source.url)

@@ -1,3 +1,4 @@
+import { STRINGS } from "../../copy/runtime.mjs";
 import {
   PDFDocument,
   PDFDict,
@@ -21,7 +22,7 @@ function locate(haystack, needle) {
 
 export async function embedArchive(pdf, wacz) {
   if (!zipHead.every((byte, i) => wacz[i] === byte))
-    throw new Error("Recorder did not return a WACZ ZIP.");
+    throw new Error(STRINGS.extension.capture.pack.recorderDidNotReturnAWACZZIP);
   const doc = await PDFDocument.load(pdf, { updateMetadata: false });
   const ctx = doc.context;
   const filename = PDFHexString.fromText("archive.wacz");
@@ -42,7 +43,7 @@ export async function embedArchive(pdf, wacz) {
       Type: "Filespec",
       F: filename,
       UF: filename,
-      Desc: PDFHexString.fromText("Original web archive (WACZ)"),
+      Desc: PDFHexString.fromText(STRINGS.extension.capture.pack.originalWebArchiveWACZ),
       EF: { F: ref, UF: ref },
       AFRelationship: "Supplement",
     }),
@@ -50,9 +51,9 @@ export async function embedArchive(pdf, wacz) {
   const namesKey = name("Names");
   const names = doc.catalog.lookupMaybe(namesKey, PDFDict) ?? ctx.obj({});
   if (names.has(name("EmbeddedFiles")))
-    throw new Error("Input PDF already has an attachment name tree.");
+    throw new Error(STRINGS.extension.capture.pack.inputPDFAlreadyHasAnAttachmentName);
   if (doc.catalog.has(name("AF")))
-    throw new Error("Input PDF already has associated files.");
+    throw new Error(STRINGS.extension.capture.pack.inputPDFAlreadyHasAssociatedFiles);
   names.set(name("EmbeddedFiles"), ctx.obj({ Names: [filename, spec] }));
   doc.catalog.set(namesKey, names);
   doc.catalog.set(name("AF"), ctx.obj([spec]));
@@ -69,13 +70,13 @@ export async function embedArchive(pdf, wacz) {
           enc.encode("\nstream\n"),
         );
   if (streamOffset < 0)
-    throw new Error("Could not locate the raw archive stream.");
+    throw new Error(STRINGS.extension.capture.pack.couldNotLocateTheRawArchiveStream);
   const start = markerOffset + streamOffset + 8;
   if (
     start + wacz.length > bytes.length ||
     !wacz.every((byte, i) => bytes[start + i] === byte)
   ) {
-    throw new Error("Embedded PDF bytes do not match the recorder output.");
+    throw new Error(STRINGS.extension.capture.pack.embeddedPDFBytesDoNotMatchThe);
   }
   return { bytes, start, length: wacz.length };
 }

@@ -19,6 +19,7 @@ import "./coll-index";
 import { BtrixClient } from "./upload";
 
 import wrRec from "../assets/icons/recLogo.svg";
+import { STRINGS, formatCopy } from "../../copy/runtime.mjs";
 import upwebLogo from "../assets/brand/upweb/upweb.svg";
 import awpLogo from "../assets/brand/archivewebpage-icon-color.svg";
 import awpBrandLockupColor from "../assets/brand/archivewebpage-lockup-color.svg";
@@ -162,7 +163,7 @@ class ArchiveWebApp extends ReplayWebApp {
   }
 
   get appName() {
-    return IS_EXTENSION ? "upweb" : "ArchiveWeb.page";
+    return IS_EXTENSION ? STRINGS.shared.brand.name : "ArchiveWeb.page";
   }
 
   static get properties() {
@@ -483,7 +484,7 @@ class ArchiveWebApp extends ReplayWebApp {
           size="1.25rem"
           aria-hidden="true"
         ></fa-icon>
-        <strong style="margin-inline-start: 0.5rem">upweb</strong>`;
+        <strong style="margin-inline-start: 0.5rem">${STRINGS.shared.brand.name}</strong>`;
     }
     return html` <fa-icon
       .svg="${awpBrandLockupColor}"
@@ -540,7 +541,7 @@ class ArchiveWebApp extends ReplayWebApp {
               </button>
               <div class="rightbar">
                 <div class="infomsg is-hidden-mobile">
-                  ${this.appName} archives webpages directly in your browser.
+                  ${formatCopy(STRINGS.extension.archiveManager.intro, { appName: this.appName })}
                 </div>
                 <button
                   class="button is-small"
@@ -955,7 +956,7 @@ class ArchiveWebApp extends ReplayWebApp {
   renderAbout() {
     return html` <sl-dialog
       class="about-dialog"
-      label=${`About ${this.appName} ${this.getDeployType()}`}
+      label=${formatCopy(STRINGS.extension.archiveManager.about.dialogLabel, { appName: this.appName, deployType: this.getDeployType() })}
       ?open=${this.showAbout}
       @sl-after-hide=${this.onAboutClose}
     >
@@ -964,7 +965,7 @@ class ArchiveWebApp extends ReplayWebApp {
           <fa-icon
             size="3rem"
             .svg=${IS_EXTENSION ? upwebLogo : awpLogo}
-            aria-label=${`${this.appName} logo`}
+            aria-label=${formatCopy(STRINGS.extension.archiveManager.about.logoLabel, { appName: this.appName })}
             role="img"
           ></fa-icon>
           <div style="font-size: smaller; margin-bottom: 1em">
@@ -979,7 +980,7 @@ class ArchiveWebApp extends ReplayWebApp {
               </p>
             `
           : html` <p>
-              ${this.appName} archives webpages directly in your browser.
+              ${formatCopy(STRINGS.extension.archiveManager.intro, { appName: this.appName })}
             </p>`}
       </div>
 
@@ -993,12 +994,12 @@ class ArchiveWebApp extends ReplayWebApp {
 
       ${IS_EXTENSION
         ? html`<p>
-            <a href="https://github.com/tuta-amb/upweb" target="_blank">upweb source code</a>.
-            upweb is a fork of ArchiveWeb.page by Webrecorder.
+            <a href="https://github.com/tuta-amb/upweb" target="_blank">${STRINGS.extension.archiveManager.about.forkSourceLink}</a>.
+            ${STRINGS.extension.archiveManager.about.forkAttribution}
           </p>`
         : ""}
       <p>
-        ${IS_EXTENSION ? "Upstream source code:" : "Full source code is available at:"}
+        ${IS_EXTENSION ? STRINGS.extension.archiveManager.about.upstreamSourceLabel : "Full source code is available at:"}
         <a href="https://github.com/webrecorder/archiveweb.page" target="_blank"
           >https://github.com/webrecorder/archiveweb.page</a
         >

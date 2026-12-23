@@ -1,3 +1,4 @@
+import { STRINGS, formatCopy } from "../../copy/runtime.mjs";
 export const API = "https://api.are.na/v3";
 export const REPLAY = "https://rwp-na.stag.lol/";
 // Decimal MB, also used to bound archive reads in the viewer.
@@ -10,10 +11,10 @@ export const isChannelRef = (value) =>
 
 export function checkSize(pdf, wacz, cap) {
   if (!Number.isSafeInteger(cap) || cap < 1 || cap > MAX_CAP)
-    throw new Error("Invalid PDF size cap.");
+    throw new Error(STRINGS.extension.capture.areNa.invalidPDFSizeCap);
   if (pdf + wacz > cap)
     throw new Error(
-      `PDF plus WACZ exceeds the configured ${cap.toLocaleString()} byte cap. Save the original WACZ locally or make a smaller capture.`,
+      formatCopy(STRINGS.extension.capture.areNa.packagedPdfExceedsCap, { byteCap: cap.toLocaleString() }),
     );
 }
 
@@ -29,7 +30,7 @@ export function blockPayload({
   length,
 }) {
   if (!isChannelRef(channel))
-    throw new Error("Enter an Are.na channel slug or ID.");
+    throw new Error(STRINGS.extension.capture.areNa.enterAnAreNaChannelSlugOrID);
   return {
     value,
     cover_url: cover,
@@ -43,8 +44,8 @@ export function blockPayload({
 }
 
 export function replayDescription(id) {
-  if (!isID(id)) throw new Error("Are.na did not return a valid block ID.");
-  return `View the full web archive in your browser ==[here](${REPLAY}#${id})==`;
+  if (!isID(id)) throw new Error(STRINGS.extension.capture.areNa.areNaDidNotReturnAValidBlock);
+  return formatCopy(STRINGS.extension.capture.areNaReplayLink, { viewerUrl: REPLAY, blockId: id });
 }
 
 export function isStorageUploadURL(url) {
@@ -62,7 +63,7 @@ export function isStorageUploadURL(url) {
 function putUrl(u) {
   const url = new URL(u);
   if (!isStorageUploadURL(url))
-    throw new Error("Are.na returned an unexpected upload host.");
+    throw new Error(STRINGS.extension.capture.areNa.areNaReturnedAnUnexpectedUploadHost);
   return url;
 }
 
@@ -92,9 +93,7 @@ export function arena(token, fetcher = fetch, onUnauthorized) {
     if (!r.ok)
       throw Object.assign(
         new Error(
-          `Are.na ${method} ${path.split("?")[0]} returned HTTP ${r.status}${
-            r.status === 413 ? " (file rejected as too large)" : ""
-          }.`,
+          formatCopy(STRINGS.extension.capture.areNa.requestFailed, { method, path: path.split("?")[0], status: r.status, detail: r.status === 413 ? STRINGS.extension.capture.areNa.fileRejectedAsTooLarge : "" }),
         ),
         { status: r.status },
       );
@@ -102,7 +101,7 @@ export function arena(token, fetcher = fetch, onUnauthorized) {
   }
   async function readOwnedChannels() {
     const me = await api("/me", "GET");
-    if (!isID(me.id)) throw new Error("Are.na did not identify this account.");
+    if (!isID(me.id)) throw new Error(STRINGS.extension.capture.areNa.areNaDidNotIdentifyThisAccount);
     const channels = [];
     for (let page = 1; page <= 100; page++) {
       const { data, meta } = await api(
@@ -181,7 +180,7 @@ export function arena(token, fetcher = fetch, onUnauthorized) {
     async uploadAssets(pdf, cover, filename, cap, options = {}) {
       checkSize(pdf.size, 0, cap);
       if (cover.size > COVER_CAP)
-        throw new Error("The cover exceeds Are.na’s 25 MB image limit.");
+        throw new Error(STRINGS.extension.capture.areNa.theCoverExceedsAreNaS25MB);
       const blobs = [pdf, cover];
       const files = blobs.map((blob, i) => ({
         filename: i ? "cover.png" : filename,
@@ -189,7 +188,7 @@ export function arena(token, fetcher = fetch, onUnauthorized) {
       }));
       const signed = (await api("/uploads/presign", "POST", { files })).files;
       if (!Array.isArray(signed) || signed.length !== files.length)
-        throw new Error("Are.na did not return both upload URLs.");
+        throw new Error(STRINGS.extension.capture.areNa.areNaDidNotReturnBothUploadURLs);
       const assets = signed.map((item, i) => {
         const url = putUrl(item.upload_url);
         if (
@@ -197,7 +196,7 @@ export function arena(token, fetcher = fetch, onUnauthorized) {
           typeof item.key !== "string" ||
           !item.key.startsWith("uploads/")
         )
-          throw new Error("Unexpected Are.na upload response.");
+          throw new Error(STRINGS.extension.capture.areNa.unexpectedAreNaUploadResponse);
         return {
           url,
           value: `https://s3.amazonaws.com/arena_images-temp/${item.key
@@ -249,7 +248,7 @@ export function arena(token, fetcher = fetch, onUnauthorized) {
             );
             if (status < 200 || status >= 300)
               throw new Error(
-                `Are.na storage rejected ${files[i].filename} (HTTP ${status}).`,
+                formatCopy(STRINGS.extension.capture.areNa.storageRejected, { file: files[i].filename, status }),
               );
             signal.throwIfAborted();
             loaded[i] = blobs[i].size;

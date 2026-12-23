@@ -1,3 +1,4 @@
+import { STRINGS, formatCopy } from "../copy/runtime.mjs";
 import { beginOAuth, consumeCallback, exchangeCode, SAVED_KEY, validToken } from "./auth.mjs";
 import { SITE_SESSION, SESSION_CHANGED, SESSION_SYNCED, readSession } from "./remembered.mjs";
 import { credentialID } from "../src/upweb/credential.mjs";
@@ -34,9 +35,9 @@ function tokenError(message = "") {
 function tokenControls() {
   const profile = accountCheck?.profile;
   const button = $("token-button");
-  const label = profile ? `@${profile.username}` : token ? "Are.na account" : "Sign in to Are.na";
+  const label = profile ? `@${profile.username}` : token ? STRINGS.viewer.signIn.areNaAccount : STRINGS.shared.areNa.signIn;
   $("token-label").textContent = label;
-  if (profile) button.setAttribute("aria-label", `Are.na account: ${label}`);
+  if (profile) button.setAttribute("aria-label", formatCopy(STRINGS.viewer.signIn.accountButtonLabel, { account: label }));
   else button.removeAttribute("aria-label");
   const avatar = $("token-avatar");
   if (profile?.avatar) {
@@ -50,20 +51,20 @@ function tokenControls() {
   const accountStatus = $("token-profile");
   accountStatus.hidden = !token;
   accountStatus.textContent = !token ? "" : profile
-    ? `Signed in as @${profile.username} · User ID ${profile.id}`
-    : accountCheck?.failed ? "Could not verify your Are.na profile." : "Checking your Are.na profile…";
+    ? formatCopy(STRINGS.viewer.signIn.accountDetails, { username: profile.username, userId: profile.id })
+    : accountCheck?.failed ? STRINGS.viewer.signIn.couldNotVerifyYourAreNaProfile : STRINGS.viewer.signIn.checkingYourAreNaProfile;
   $("token-retry").hidden = !token || !accountCheck?.failed;
   $("token-button").disabled = !canSignIn;
   $("token-clear").hidden = !token && !remembered;
   $("remember-option").hidden = !canRemember;
   const storageStatus = $("remember-status");
   storageStatus.textContent = rememberIssue || (rememberWriteFailed
-    ? "This browser could not save the sign-in. It will end when you reload or close the tab."
-    : token ? remembered ? "Remembered on this browser." : "Tab only. To stay signed in, check Remember sign-in and sign in again." : "");
+    ? STRINGS.viewer.signIn.thisBrowserCouldNotSaveTheSign
+    : token ? remembered ? STRINGS.viewer.signIn.rememberedOnThisBrowser : STRINGS.viewer.signIn.tabOnlyToStaySignedInCheck : "");
   storageStatus.hidden = !storageStatus.textContent;
-  $("token-help").textContent = "Are.na will ask for permission to open private archives and upload from the upweb extension. " + (canRemember
-    ? "Remember sign-in keeps a local copy on this site and in upweb if it is installed. Otherwise, sign-in ends when you reload or close this tab."
-    : "Sign-in ends when you reload or close this tab.");
+  $("token-help").textContent = (STRINGS.viewer.signIn.permission + " ") + (canRemember
+    ? STRINGS.viewer.signIn.rememberSignInKeepsALocalCopy
+    : STRINGS.viewer.signIn.endsWhenYouReloadOr);
 }
 
 $("token-avatar").addEventListener("error", (event) => { event.currentTarget.hidden = true; });
@@ -135,11 +136,11 @@ async function initRemember() {
   if (!canSignIn) return;
   try { localStorage.removeItem("upweb.viewer.arenaToken.v1"); } catch { /* legacy storage unavailable */ }
   if (!rememberRequested || !host) {
-    rememberIssue = "Remembering sign-in requires the separate replay site.";
+    rememberIssue = STRINGS.viewer.signIn.rememberingSignInRequiresTheSeparateReplay;
     return;
   }
   if (!navigator.serviceWorker) {
-    rememberIssue = "This browser does not allow the service worker check needed to remember sign-in.";
+    rememberIssue = STRINGS.viewer.signIn.thisBrowserDoesNotAllowTheService;
     return;
   }
   try {
@@ -158,7 +159,7 @@ async function initRemember() {
     token = record?.kind === "saved" ? record.token : "";
     remembered = Boolean(token);
   } catch {
-    rememberIssue = "This browser blocked access to the storage needed to remember sign-in.";
+    rememberIssue = STRINGS.viewer.signIn.thisBrowserBlockedAccessToTheStorage;
   }
 }
 
@@ -176,7 +177,7 @@ function applyToken(value, save = false) {
         : { kind: "clear", id: crypto.randomUUID() });
       revision = record.id;
     } catch {
-      if (!value || !save) throw new Error("Could not delete the remembered sign-in. Clear this site's browser data to sign out.");
+      if (!value || !save) throw new Error(STRINGS.viewer.signIn.couldNotDeleteTheRememberedSignIn);
       rememberWriteFailed = true;
       save = false;
     }
@@ -190,7 +191,7 @@ function rejectToken(rejected) {
   if (token !== rejected || !token) return;
   return updateSession(() => {
     if (token !== rejected) return;
-    let message = "Are.na rejected this sign-in. Sign in again to continue.";
+    let message = STRINGS.viewer.signIn.areNaRejectedThisSignInSignIn;
     try {
       // A delayed 401 in one tab must not sign a different, newer account out.
       const current = canShareSaved() ? storedSession() : null;
@@ -239,7 +240,7 @@ $("token-form").addEventListener("submit", async (event) => {
     await beginOAuth(redirect, canShareSaved() && remember.checked, location.hash,
       canShareSaved() ? storedSession()?.id : undefined);
   } catch {
-    tokenError("Could not start Are.na sign-in. Check your browser's site storage permissions.");
+    tokenError(STRINGS.viewer.couldNotStartAreNaSignInCheck);
     event.submitter.disabled = false;
   }
 });
@@ -263,7 +264,7 @@ $("token-clear").addEventListener("click", async () => {
   finally { clear.disabled = false; }
 });
 
-const units = ["B", "kB", "MB", "GB"];
+const units = [STRINGS.viewer.bytesUnit, STRINGS.viewer.kilobytesUnit, STRINGS.viewer.megabytesUnit, STRINGS.viewer.gigabytesUnit];
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 const exact = new Intl.NumberFormat();
 
@@ -273,7 +274,7 @@ function sizeLabel(bytes) {
     bytes /= 1000;
     unit++;
   }
-  return `${number.format(bytes)} ${units[unit]}`;
+  return formatCopy(STRINGS.viewer.archive.download.size, { amount: number.format(bytes), unit: units[unit] });
 }
 
 const downloadRows = [["download-pdf", "size-pdf"], ["download", "size-wacz"], ["download-plain", "size-plain"]];
@@ -283,7 +284,7 @@ let downloadState;
 function sizeFor(id, size) {
   const label = $(id);
   label.textContent = size == null ? "" : sizeLabel(size);
-  label.title = size == null ? "" : `${exact.format(size)} bytes`;
+  label.title = size == null ? "" : formatCopy(STRINGS.viewer.archive.download.sizeTooltip, { size: exact.format(size) });
 }
 
 function setDownload(index, url, name, size) {
@@ -314,7 +315,7 @@ async function preparePDFs() {
   state.pending = true;
   const message = $("download-status");
   message.hidden = false;
-  message.textContent = "Preparing PDFs…";
+  message.textContent = STRINGS.viewer.preparingPDFs;
   const track = (blob) => {
     const url = URL.createObjectURL(blob);
     downloadURLs.add(url);
@@ -335,8 +336,8 @@ async function preparePDFs() {
   } catch {
     if (downloadState !== state) return;
     message.textContent = $("download-pdf").hasAttribute("href")
-      ? "Plain PDF unavailable. Close and reopen Download to retry."
-      : "PDF downloads unavailable. Close and reopen Download to retry.";
+      ? STRINGS.viewer.plainPDFUnavailableCloseAndReopenDownload
+      : STRINGS.viewer.pDFDownloadsUnavailableCloseAndReopenDownload;
   } finally { state.pending = false; }
 }
 
@@ -402,11 +403,11 @@ function status(message, error = false) {
 }
 
 const loadPhases = {
-  block: "Checking the Are.na block…",
-  connect: "Connecting to archive storage…",
-  retry: "Trying Are.na archive storage…",
-  download: "Downloading archive…",
-  replay: "Starting replay…",
+  block: STRINGS.viewer.checkingTheAreNaBlock,
+  connect: STRINGS.viewer.connectingToArchiveStorage,
+  retry: STRINGS.viewer.tryingAreNaArchiveStorage,
+  download: STRINGS.viewer.archive.download.ingArchive,
+  replay: STRINGS.viewer.startingReplay,
 };
 
 function loadProgress(update) {
@@ -419,10 +420,10 @@ function loadProgress(update) {
   if (phase.textContent !== message) phase.textContent = message;
   if (update?.total) {
     const { received, total } = update;
-    const count = `${exact.format(received)} / ${exact.format(total)} bytes`;
+    const count = formatCopy(STRINGS.viewer.archive.download.progressBytes, { received: exact.format(received), total: exact.format(total) });
     bar.max = total;
     bar.value = received;
-    bar.setAttribute("aria-valuetext", `${exact.format(received)} of ${exact.format(total)} bytes`);
+    bar.setAttribute("aria-valuetext", formatCopy(STRINGS.viewer.archive.download.progressAccessible, { received: exact.format(received), total: exact.format(total) }));
     bytes.textContent = count;
   } else {
     bar.removeAttribute("value");
@@ -449,8 +450,8 @@ function setReplayMode(title, id) {
   else arenaLink.removeAttribute("href");
   const form = $("open");
   const destination = $(loaded ? "quick-open" : "landing-open");
-  form.querySelector("button[type=submit]").textContent = loaded ? "Open" : "Open archive";
-  $("block").placeholder = loaded ? "are.na/block/123456" : "https://www.are.na/block/123456";
+  form.querySelector("button[type=submit]").textContent = loaded ? STRINGS.viewer.archive.quickOpenButton : STRINGS.viewer.archive.openButton;
+  $("block").placeholder = loaded ? STRINGS.viewer.archive.quickOpenPlaceholder : STRINGS.viewer.archive.openForm.inputPlaceholder;
   if (form.parentElement !== destination) {
     const focused = document.activeElement;
     destination.append(form);
@@ -485,7 +486,7 @@ async function load() {
   if (state) return browse(state, { token, profile, signal: request.signal, onUnauthorized: rejectToken });
   if (!hash) return;
   if (!isID(hash))
-    return status("Enter an Are.na block URL or numeric ID.", true);
+    return status(STRINGS.viewer.archive.enterAnAreNaBlockURLOrNumeric, true);
   $("block").value = hash;
   let loadPhase;
   try {
@@ -512,7 +513,7 @@ async function load() {
       await mountCrossOrigin($("replay"), host, { archive, source, signal: request.signal });
     } else {
       const note = $("replay-note");
-      note.textContent = "Safe preview: archived styles, images, and scripts may not load. Download the WACZ for full replay.";
+      note.textContent = STRINGS.viewer.archive.safePreviewArchivedStylesImagesAndScripts;
       note.hidden = false;
       mountReplay($("replay"), objectURL, source, "./isolated-replay/");
     }
@@ -520,8 +521,8 @@ async function load() {
     if (!request.signal.aborted) {
       const message = error.name === "TimeoutError"
         ? loadPhase === "block"
-          ? "Are.na took too long to respond. Try opening the archive again."
-          : "The archive download timed out. Check your connection and try again."
+          ? STRINGS.viewer.archive.areNaTookTooLongToRespondTry
+          : STRINGS.viewer.archive.theArchiveDownloadTimedOutCheckYour
         : error.message;
       status(message, true);
     }
@@ -536,7 +537,7 @@ $("open").addEventListener("submit", (event) => {
   const id = identify(value);
   const channel = !id && /^(?:https?:\/\/)?(?:www\.)?are\.na\//i.test(value.trim()) && identifyChannel(value);
   const target = id ? `#${id}` : channel ? `#channel?${new URLSearchParams({ ref: channel })}` : null;
-  if (!target) return status("Enter an Are.na block URL or numeric ID.", true);
+  if (!target) return status(STRINGS.viewer.archive.enterAnAreNaBlockURLOrNumeric, true);
   if (location.hash === target) void load();
   else location.hash = target;
 });
@@ -553,11 +554,11 @@ const authReady = (async () => {
       // revision captured on OAuth launch and check again after the network call.
       await updateSession(() => {
         if (before !== callback.revision || (canShareSaved() && storedSession()?.id !== before))
-          throw new Error("Sign-in changed in another tab. Start again to switch accounts.");
+          throw new Error(STRINGS.viewer.signIn.changedInAnotherTabStart);
         applyToken(next, callback.remember);
       });
     } catch (error) {
-      showSignIn(error instanceof TypeError ? "Could not reach Are.na to finish sign-in. Try again." : error.message);
+      showSignIn(error instanceof TypeError ? STRINGS.viewer.couldNotReachAreNaToFinishSign : error.message);
     }
   } else if (location.hash === "#sign-in") {
     history.replaceState(null, "", location.pathname);

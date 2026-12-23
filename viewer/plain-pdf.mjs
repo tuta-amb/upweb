@@ -1,3 +1,4 @@
+import { STRINGS } from "../copy/runtime.mjs";
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream, PDFRef } from "pdf-lib";
 
 const key = PDFName.of;
@@ -21,7 +22,7 @@ export async function stripArchive(pdf, wacz) {
       pairs.get(0)?.decodeText?.() !== "archive.wacz" ||
       files?.get(key("UF")) !== streamRef || stream?.dict?.has(key("Filter")) !== false ||
       raw?.length !== wacz.length || !raw.every((byte, index) => byte === wacz[index])) {
-    throw new Error("Could not safely remove the embedded WACZ.");
+    throw new Error(STRINGS.viewer.archive.download.plainPdf.cannotStripArchive);
   }
   names.delete(key("EmbeddedFiles"));
   catalog.delete(key("AF"));

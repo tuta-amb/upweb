@@ -1,3 +1,4 @@
+import { STRINGS } from "../copy/runtime.mjs";
 export function mountReplay(container, objectURL, source, replayBase) {
   const player = document.createElement("replay-web-page");
   player.setAttribute("source", `${objectURL}#archive.wacz`);
@@ -22,7 +23,7 @@ export function bridgeURL(value) {
 
 export function mountCrossOrigin(container, bridge, { archive, source, signal }) {
   const frame = document.createElement("iframe");
-  frame.title = "Replay web archive";
+  frame.title = STRINGS.viewer.replay.replayWebArchive;
   frame.referrerPolicy = "no-referrer";
   frame.setAttribute("allow", "fullscreen");
   frame.src = bridge.href;
@@ -38,7 +39,7 @@ export function mountCrossOrigin(container, bridge, { archive, source, signal })
     };
     window.addEventListener("message", listener, { signal: ready });
     ready.addEventListener("abort", () => {
-      reject(new Error("The separate replay host did not respond. You can still download the WACZ."));
+      reject(new Error(STRINGS.viewer.replay.theSeparateReplayHostDidNotRespond));
     }, { once: true });
     container.append(frame);
   });

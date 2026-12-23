@@ -1,3 +1,4 @@
+import { STRINGS, formatCopy } from "../../copy/runtime.mjs";
 import {
   arena,
   blockPayload,
@@ -20,7 +21,7 @@ const debuggee = { tabId: tab };
 const TRANSFER_QUIET_MS = 2_000;
 const byteNumber = new Intl.NumberFormat();
 const byteCount = (loaded: number, total: number) =>
-  `${byteNumber.format(loaded)} / ${byteNumber.format(total)} bytes`;
+  formatCopy(STRINGS.extension.capture.transferProgressBytes, { sent: byteNumber.format(loaded), total: byteNumber.format(total) });
 const PROCESSING_WINDOW_MS = 30_000;
 const PROCESSING_POLL_MS = 2_000;
 const decoder = (data: string): Uint8Array =>
@@ -69,7 +70,8 @@ let createUncertain = false;
 let reviewed:
   | {
       channelId: number;
-      label: string;
+      title: string;
+      visibility: string | undefined;
       slug: string;
       credential: string;
       silent: boolean;
@@ -103,7 +105,7 @@ async function debuggerRun<T>(fn: () => Promise<T>): Promise<T> {
     await chrome.debugger.attach(debuggee, "1.3");
   } catch {
     throw new Error(
-      "Chrome could not attach. Close DevTools on the capture tab, then try again.",
+      STRINGS.extension.capture.chromeCouldNotAttachCloseDevToolsOn,
     );
   }
   try {
@@ -116,7 +118,7 @@ async function debuggerRun<T>(fn: () => Promise<T>): Promise<T> {
 async function checkTab() {
   const current = await chrome.tabs.get(tab);
   if (current.url !== source.url)
-    throw new Error("The page changed. Open a new capture for this page.");
+    throw new Error(STRINGS.extension.capture.thePageChangedOpenANewCapture);
 }
 
 async function setStyles(enabled: boolean) {
@@ -135,7 +137,7 @@ async function rec(upweb: "start" | "stop" | "status") {
     title: source.title,
   });
   if (!result || result.error)
-    throw new Error(result?.error ?? "upweb did not respond.");
+    throw new Error(result?.error ?? STRINGS.extension.capture.upwebDidNotRespond);
   return result;
 }
 
@@ -146,7 +148,7 @@ const filename = () =>
     .replace(/^-+|-+$/g, "")
     .slice(0, 90) || "web-archive") + ".pdf";
 const cap = () => Number(input("cap").value) * 1_000_000;
-const mb = (n: number) => `${(n / 1e6).toFixed(2)} MB`;
+const mb = (n: number) => formatCopy(STRINGS.extension.capture.sizeMegabytes, { amount: (n / 1e6).toFixed(2) });
 
 function download(blob: Blob, name: string) {
   const link = document.createElement("a");
@@ -165,7 +167,7 @@ bind("website", async () => {
 bind("cover", async () => {
   if (injected) await setStyles(false);
   await checkTab();
-  status("Capturing the 1200 × 1200 cover…");
+  status(STRINGS.extension.capture.capturingThe12001200Cover);
   const png = await debuggerRun(async () => {
     const send = (method: string, params = {}) =>
       chrome.debugger.sendCommand(debuggee, method, params);
@@ -175,7 +177,7 @@ bind("cover", async () => {
         func: () => [window.scrollX, window.scrollY] as const,
       });
     if (!position)
-      throw new Error("Chrome could not read the scroll position.");
+      throw new Error(STRINGS.extension.capture.chromeCouldNotReadTheScrollPosition);
     const scrollTo = (left: number, top: number) =>
       chrome.scripting.executeScript({
         target: { tabId: tab, documentIds: [documentId] },
@@ -223,7 +225,7 @@ bind("cover", async () => {
   link.href = URL.createObjectURL(cover);
   await setStyles(input("styles").checked);
   $("confirm").hidden = false;
-  status("Cover captured. Check the print tweaks and confirm when ready.");
+  status(STRINGS.extension.capture.cover.capturedCheckThePrintTweaksAnd);
 });
 
 input("styles").onchange = async () => {
@@ -234,7 +236,7 @@ input("styles").onchange = async () => {
   busy = true;
   try {
     await setStyles(input("styles").checked);
-    status(injected ? "Automatic tweaks are on." : "Automatic tweaks are off.");
+    status(injected ? STRINGS.extension.capture.automaticTweaksAreOn : STRINGS.extension.capture.automaticTweaksAreOff);
   } catch (error) {
     input("styles").checked = injected;
     status(String(error), true);
@@ -244,9 +246,9 @@ input("styles").onchange = async () => {
 };
 
 bind("print", async () => {
-  if (!cover) throw new Error("Capture the cover first.");
+  if (!cover) throw new Error(STRINGS.extension.capture.captureTheCoverFirst);
   await checkTab();
-  status("Printing this version of the page…");
+  status(STRINGS.extension.capture.printingThisVersionOfThePage);
   await setStyles(input("styles").checked);
   pdf = await debuggerRun(async () => {
     const result = await chrome.debugger.sendCommand(
@@ -262,26 +264,26 @@ bind("print", async () => {
     return decoder(result.data);
   });
   await setStyles(false);
-  status("Starting upweb and reloading the original site…");
+  status(STRINGS.extension.capture.startingUpwebAndReloadingTheOriginalSite);
   collection = (await rec("start")).coll;
   $("preview").hidden = true;
   $("record").hidden = false;
-  status("Recording is on. Capture the pages and interactions you want.");
+  status(STRINGS.extension.capture.record.ingIsOnCaptureThePagesAnd);
   trackTimer = window.setInterval(async () => {
     try {
       const { running, pending } = await rec("status");
       $("pending").textContent = running
-        ? `${running} recording tab(s) · ${pending} pending request(s)`
-        : "Recorder stopped or disconnected. You can still export the capture so far.";
+        ? formatCopy(STRINGS.extension.capture.record.pending, { tabs: running, requests: pending })
+        : STRINGS.extension.capture.record.erStoppedOrDisconnectedYouCanStill;
     } catch {
-      $("pending").textContent = "Recorder status unavailable.";
+      $("pending").textContent = STRINGS.extension.capture.record.erStatusUnavailable;
     }
   }, 2000);
 });
 
 bind("finish", async () => {
-  if (!pdf || !collection) throw new Error("No capture is active.");
-  status("Stopping recording and exporting WACZ…");
+  if (!pdf || !collection) throw new Error(STRINGS.extension.capture.noCaptureIsActive);
+  status(STRINGS.extension.capture.stoppingRecordingAndExportingWACZ);
   await rec("stop");
   clearInterval(trackTimer);
   const response = await fetch(
@@ -290,7 +292,7 @@ bind("finish", async () => {
   );
   if (!response.ok)
     throw new Error(
-      `WACZ export returned HTTP ${response.status}. The recording remains in upweb.`,
+      formatCopy(STRINGS.extension.capture.record.exportFailed, { httpStatus: response.status }),
     );
   wacz = new Uint8Array(await response.arrayBuffer());
   $("record").hidden = true;
@@ -305,18 +307,18 @@ async function pack() {
   try {
     checkSize(pdf.length, wacz.length, cap());
   } catch (error) {
-    $("bytes").textContent = `PDF ${mb(pdf.length)} + WACZ ${mb(
+    $("bytes").textContent = formatCopy(STRINGS.extension.capture.pack.localSizes, { pdfSize: mb(pdf.length), archiveSize: mb(
       wacz.length,
-    )}. Both are available locally.`;
+    ) });
     throw error;
   }
-  status("Adding the raw WACZ stream to the PDF…");
+  status(STRINGS.extension.capture.pack.addingTheRawWACZStreamToThe);
   packaged = await embedArchive(pdf, wacz);
   checkSize(packaged.bytes.length, 0, cap());
-  $("bytes").textContent = `${mb(packaged.bytes.length)} PDF · ${mb(
+  $("bytes").textContent = formatCopy(STRINGS.extension.capture.pack.packagedSizes, { pdfSize: mb(packaged.bytes.length), archiveSize: mb(
     packaged.length,
-  )} WACZ · starts at byte ${packaged.start.toLocaleString()}`;
-  status("Ready to save locally or upload to Are.na.");
+  ), startByte: packaged.start.toLocaleString() });
+  status(STRINGS.extension.capture.pack.readyToSaveLocallyOrUploadTo);
 }
 
 bind("savePdf", async () => {
@@ -349,15 +351,15 @@ bind("saveWacz", () => {
 async function confirmUpload() {
   if (createUncertain)
     throw new Error(
-      "The last create request did not confirm a block ID. Check the destination channel before trying a new capture.",
+      STRINGS.extension.capture.upload.theLastCreateRequestDidNotConfirm,
     );
   const token = await arenaSession();
   const slug = input("channel").value.trim();
   const silent = input("silent").checked;
   if (!token)
-    throw new Error("Sign in to Are.na from the upload section first.");
+    throw new Error(STRINGS.extension.capture.upload.signInToAreNaFromTheUpload);
   if (!isChannelRef(slug))
-    throw new Error("Enter an Are.na channel slug or ID.");
+    throw new Error(STRINGS.extension.capture.upload.enterAnAreNaChannelSlugOrID);
   const account = arenaForSession(token);
   const credential = await credentialID(token);
   const button = $<HTMLButtonElement>("upload");
@@ -371,7 +373,7 @@ async function confirmUpload() {
   if (blockID) {
     if (reviewed?.credential !== credential)
       throw new Error(
-        "This block was created under a different sign-in. Finish it in Are.na or return to the original sign-in.",
+        STRINGS.extension.capture.upload.thisBlockWasCreatedUnderADifferent,
       );
     await finishUpload(account, blockID);
     return;
@@ -384,29 +386,27 @@ async function confirmUpload() {
   ) {
     const destination = await account.getChannel(slug);
     if (!isID(destination.id))
-      throw new Error("Are.na did not return the destination channel ID.");
-    const label = `${destination.title} (${
-      destination.visibility ?? "visibility unknown"
-    })`;
-    reviewed = { channelId: destination.id, label, slug, credential, silent };
-    button.textContent = "Confirm upload";
+      throw new Error(STRINGS.extension.capture.upload.areNaDidNotReturnTheDestinationChannel);
+    const label = formatCopy(STRINGS.extension.capture.upload.destinationLabel, { channel: destination.title, visibility: destination.visibility ?? STRINGS.extension.capture.upload.visibilityUnknown });
+    reviewed = { channelId: destination.id, title: destination.title, visibility: destination.visibility, slug, credential, silent };
+    button.textContent = STRINGS.extension.capture.upload.confirmButton;
     status(
-      `Upload to ${label}? Confirm only if this is the audience you want.`,
+      formatCopy(STRINGS.extension.capture.upload.confirmAudience, { destination: label }),
     );
     return;
   }
   if (!packaged) await pack();
-  if (!packaged || !cover) throw new Error("Prepare a PDF and cover first.");
+  if (!packaged || !cover) throw new Error(STRINGS.extension.capture.upload.prepareAPDFAndCoverFirst);
   const current = await account.getChannel(slug);
   if (
     current.id !== reviewed.channelId ||
-    `${current.title} (${current.visibility ?? "visibility unknown"})` !==
-      reviewed.label
+    current.title !== reviewed.title ||
+    current.visibility !== reviewed.visibility
   ) {
     reviewed = undefined;
-    button.textContent = "Review destination";
+    button.textContent = STRINGS.extension.capture.upload.reviewDestinationButton;
     throw new Error(
-      "The destination changed. Review it again before uploading.",
+      STRINGS.extension.capture.upload.destinationChanged,
     );
   }
   const { bytes, start, length } = packaged;
@@ -414,9 +414,9 @@ async function confirmUpload() {
   const transfer = $("uploadTransfer");
   const pdfDetail = $("uploadPdfDetail");
   const coverDetail = $("uploadCoverDetail");
-  status("Preparing secure upload…");
-  pdfDetail.textContent = "Getting upload URLs…";
-  coverDetail.textContent = "Getting upload URLs…";
+  status(STRINGS.extension.capture.upload.preparingSecureUpload);
+  pdfDetail.textContent = STRINGS.extension.capture.upload.gettingUploadURLs;
+  coverDetail.textContent = STRINGS.extension.capture.upload.gettingUploadURLs;
   progress.removeAttribute("value");
   transfer.hidden = false;
   let quietTimer: number | undefined;
@@ -437,31 +437,31 @@ async function confirmUpload() {
         onAssetProgress: ({ kind, loaded, total, confirmed }) => {
           const count = byteCount(loaded, total);
           if (kind === "cover") {
-            coverDetail.textContent = `${count} · ${confirmed
-              ? "Storage confirmed"
+            coverDetail.textContent = formatCopy(STRINGS.extension.capture.upload.progressDetail, { bytes: count, status: confirmed
+              ? STRINGS.extension.capture.upload.storageConfirmed
               : loaded === total
-                ? "Waiting for storage confirmation…"
-                : "Uploading…"}`;
+                ? STRINGS.extension.capture.upload.waitingForStorageConfirmation
+                : STRINGS.extension.capture.upload.ing });
             return;
           }
           window.clearTimeout(quietTimer);
           if (total > 0) progress.max = total;
           if (loaded > 0 || confirmed) progress.value = loaded;
           if (confirmed || loaded === total) {
-            pdfDetail.textContent = `${count} · ${confirmed
-              ? "Storage confirmed"
-              : "Waiting for storage confirmation…"}`;
+            pdfDetail.textContent = formatCopy(STRINGS.extension.capture.upload.progressDetail, { bytes: count, status: confirmed
+              ? STRINGS.extension.capture.upload.storageConfirmed
+              : STRINGS.extension.capture.upload.waitingForStorageConfirmation });
             return;
           }
           if (loaded > 0) pdfDetail.textContent = count;
           else {
-            status("Uploading to Are.na…");
-            pdfDetail.textContent = `${count} · Waiting for Chrome's byte count…`;
+            status(STRINGS.extension.capture.upload.ingToAreNa);
+            pdfDetail.textContent = formatCopy(STRINGS.extension.capture.upload.byteCountWaiting, { count });
           }
           quietTimer = window.setTimeout(() => {
             // A stalled callback does not tell us whether S3 has the body.
             progress.removeAttribute("value");
-            pdfDetail.textContent = `${count} · No recent byte count from Chrome…`;
+            pdfDetail.textContent = formatCopy(STRINGS.extension.capture.upload.byteCountStale, { count });
           }, TRANSFER_QUIET_MS);
         },
       },
@@ -471,7 +471,7 @@ async function confirmUpload() {
     transfer.hidden = true;
     progress.removeAttribute("value");
   });
-  status("Creating the Are.na block…");
+  status(STRINGS.extension.capture.upload.creatingTheAreNaBlock);
   const payload = blockPayload({
     ...source,
     channel: String(reviewed.channelId),
@@ -485,7 +485,7 @@ async function confirmUpload() {
   const block = await account.createBlock(payload);
   if (!isID(block.id))
     throw new Error(
-      "Are.na did not return a block ID. Check the channel before retrying.",
+      STRINGS.extension.capture.upload.areNaDidNotReturnABlockID,
     );
   blockID = block.id;
   createUncertain = false;
@@ -495,22 +495,22 @@ async function confirmUpload() {
 async function finishUpload(account: ReturnType<typeof arena>, id: number) {
   const button = $("upload");
   if (!replayLinked) {
-    button.textContent = "Retry adding replay link";
-    status(`Created block ${id}. Adding its replay link…`);
+    button.textContent = STRINGS.extension.capture.upload.retryAddingReplayLink;
+    status(formatCopy(STRINGS.extension.capture.upload.addingReplayLink, { blockId: id }));
     try {
       await account.linkBlock(id);
       replayLinked = true;
     } catch (error) {
       throw new Error(
-        `Block ${id} exists, but setting the replay link failed: ${String(
+        formatCopy(STRINGS.extension.capture.upload.replayLinkFailed, { blockId: id, error: String(
           error,
-        )}. Retry the link without creating a new block.`,
+        ) }),
       );
     }
   }
 
-  button.textContent = "Check Are.na upload";
-  status(`Checking Are.na block ${id}…`);
+  button.textContent = STRINGS.extension.capture.upload.checkAreNaUpload;
+  status(formatCopy(STRINGS.extension.capture.upload.checkingBlock, { blockId: id }));
   const deadline = AbortSignal.timeout(PROCESSING_WINDOW_MS);
   let block: Awaited<ReturnType<typeof account.getBlock>> | undefined;
   try {
@@ -521,7 +521,7 @@ async function finishUpload(account: ReturnType<typeof arena>, id: number) {
       if (block.state !== "processing" || block.id !== id) break;
       if (!wasProcessing)
         status(
-          `Are.na is still processing block ${id}. Keeping the local capture…`,
+          formatCopy(STRINGS.extension.capture.upload.areNaIsStillProcessingBlockValueKeeping, { blockId: id }),
         );
       await new Promise((resolve) => setTimeout(resolve, PROCESSING_POLL_MS));
     }
@@ -530,7 +530,7 @@ async function finishUpload(account: ReturnType<typeof arena>, id: number) {
   }
   if (!block || (block.id === id && block.state === "processing")) {
     status(
-      `Are.na has not confirmed block ${id} yet. The local capture was kept. Use Check Are.na upload to check again.`,
+      formatCopy(STRINGS.extension.capture.upload.areNaHasNotConfirmedBlockValueYet, { blockId: id }),
     );
   } else if (
     !packaged ||
@@ -543,7 +543,7 @@ async function finishUpload(account: ReturnType<typeof arena>, id: number) {
     block.metadata?.wacz_length !== packaged.length
   ) {
     status(
-      `Could not verify the PDF and archive range on block ${id}. The local capture was kept.`,
+      formatCopy(STRINGS.extension.capture.upload.couldNotVerifyThePDFAndArchive, { blockId: id }),
       true,
     );
   } else {
@@ -553,22 +553,22 @@ async function finishUpload(account: ReturnType<typeof arena>, id: number) {
         `./w/api/c/${encodeURIComponent(collection)}`,
         { method: "DELETE", signal: AbortSignal.timeout(8000) },
       );
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      if (!response.ok) throw new Error(formatCopy(STRINGS.extension.capture.upload.httpError, { status: response.status }));
       collection = "";
       wacz = undefined;
       $("saveWacz").hidden = true;
       button.hidden = true;
-      status(`Saved block ${id}. Local WACZ copy removed.`);
+      status(formatCopy(STRINGS.extension.capture.upload.savedAndCleaned, { blockId: id }));
     } catch {
-      button.textContent = "Retry local cleanup";
-      status(`Saved block ${id}. Could not confirm local cleanup.`, true);
+      button.textContent = STRINGS.extension.capture.upload.retryLocalCleanup;
+      status(formatCopy(STRINGS.extension.capture.upload.savedCleanupUnconfirmed, { blockId: id }), true);
     }
   }
   const link = document.createElement("a");
   link.href = `https://www.are.na/block/${id}`;
   link.target = "_blank";
   link.rel = "noopener";
-  link.textContent = "Open block";
+  link.textContent = STRINGS.extension.capture.upload.openBlockLink;
   $("state").append(" ", link);
 }
 let authRead = 0;
@@ -585,10 +585,10 @@ async function arenaSession(rejected = false) {
     if (read === authRead) {
       signIn.hidden = !!token;
       state.textContent = token
-        ? "Signed in to Are.na."
+        ? STRINGS.extension.capture.signIn.signedInToAreNa
         : rejected
-          ? "Are.na rejected this sign-in. Sign in again to upload."
-          : "Not signed in.";
+          ? STRINGS.extension.capture.signIn.areNaRejectedThisSignInSignIn
+          : STRINGS.extension.capture.signIn.notSignedIn;
     }
     return token;
   } catch (error) {
@@ -619,7 +619,7 @@ async function refreshAreNa(rejected = false) {
 bind("arenaSignIn", async () => {
   const result = await chrome.runtime.sendMessage({ upwebAuth: "sign-in" });
   if (result?.error) throw new Error(result.error);
-  status("Finish signing in on the viewer tab, then return here.");
+  status(STRINGS.extension.capture.finishSigningInOnTheViewerTab);
 });
 window.addEventListener("focus", () => {
   if (!$("results").hidden) void refreshAreNa();
@@ -628,8 +628,8 @@ window.addEventListener("focus", () => {
 function resetDestinationReview() {
   if (!reviewed || blockID || createUncertain) return;
   reviewed = undefined;
-  $("upload").textContent = "Review destination";
-  status("Destination settings changed. Review them before uploading.");
+  $("upload").textContent = STRINGS.extension.capture.upload.reviewDestinationButton;
+  status(STRINGS.extension.capture.upload.destinationSettingsChangedReviewThemBeforeUploading);
 }
 const closeChannelPicker = setupChannelPicker(
   input("channel"),
@@ -646,7 +646,7 @@ input("silent").addEventListener("change", resetDestinationReview);
 input("ownedChannels").addEventListener("change", () => {
   void chrome.storage.local
     .set({ upwebOwnedChannels: input("ownedChannels").checked })
-    .catch(() => status("Could not save the channel suggestion filter.", true));
+    .catch(() => status(STRINGS.extension.capture.couldNotSaveTheChannelSuggestionFilter, true));
 });
 bind("upload", async () => {
   closeChannelPicker();
@@ -664,37 +664,37 @@ bind("prefs", async () => {
     upwebCap: cap(),
     upwebStyles: input("styles").checked,
   });
-  status("Capture settings saved.");
+  status(STRINGS.extension.capture.captureSettingsSaved);
 });
 
 type BackupAction = "auto" | "enable" | "restore" | "forget";
 
 async function requestBackup(action: BackupAction) {
   const result = await chrome.runtime.sendMessage({ upwebBackup: action });
-  if (!result) throw new Error("Settings backup did not respond.");
+  if (!result) throw new Error(STRINGS.extension.capture.settings.backupDidNotRespond);
   $("backupForget").hidden = !result.enabled && !result.clearPending;
   $("backupEnable").textContent = result.enabled
-    ? "Update settings backup"
-    : "Enable settings backup";
+    ? STRINGS.extension.capture.backup.updateSettingsBackup
+    : STRINGS.extension.capture.enableSettingsBackup;
   $("backupState").textContent = result.clearPending
-    ? "Backup is off. Retry deleting the saved copy when rwp-na is available."
+    ? STRINGS.extension.capture.backup.isOffRetryDeletingTheSaved
     : result.enabled
-      ? "Settings backup is on."
+      ? STRINGS.extension.capture.settings.backupIsOn
       : "";
   if (
     result.enabled &&
     (await chrome.storage.local.get(BACKUP_STALE))[BACKUP_STALE]
   )
     $("backupState").textContent =
-      "Backup is out of date. Update it when rwp-na is available.";
+      STRINGS.extension.capture.backup.isOutOfDateUpdateIt;
   if (result.error) throw new Error(result.error);
   if (action === "forget") {
     $("backupForget").hidden = true;
-    $("backupState").textContent = "Settings backup deleted.";
+    $("backupState").textContent = STRINGS.extension.capture.settings.backupDeleted;
   }
   if (action === "restore" && !result.restored)
-    $("backupState").textContent = "No saved settings found on rwp-na.";
-  if (result.restored) $("backupState").textContent = "Settings restored.";
+    $("backupState").textContent = STRINGS.extension.capture.backup.noSavedSettingsFoundOnRwpNa;
+  if (result.restored) $("backupState").textContent = STRINGS.extension.capture.settings.restored;
   return !!result.restored;
 }
 
@@ -702,8 +702,8 @@ chrome.storage.onChanged.addListener(
   (changes: { [key: string]: { newValue?: unknown } }, area: string) => {
     if (area !== "local" || !changes[BACKUP_STALE]) return;
     $("backupState").textContent = changes[BACKUP_STALE].newValue
-      ? "Backup is out of date. Update it when rwp-na is available."
-      : "Settings backup is on.";
+      ? STRINGS.extension.capture.backup.isOutOfDateUpdateIt
+      : STRINGS.extension.capture.settings.backupIsOn;
   },
 );
 
@@ -736,11 +736,11 @@ async function loadPrefs(includeDestination: boolean) {
 
 async function init() {
   if (!Number.isSafeInteger(tab) || tab < 1)
-    throw new Error("Open upweb from the toolbar on the page to archive.");
+    throw new Error(STRINGS.extension.capture.openUpwebFromTheToolbarOnThe);
   const target = await chrome.tabs.get(tab);
   const url = new URL(target.url ?? "");
   if (!["http:", "https:"].includes(url.protocol))
-    throw new Error("Only HTTP and HTTPS pages can be captured.");
+    throw new Error(STRINGS.extension.capture.onlyHTTPAndHTTPSPagesCanBe);
   source = {
     title: target.title?.trim() || url.hostname,
     url: url.href,
