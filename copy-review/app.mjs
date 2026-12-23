@@ -67,8 +67,21 @@ function renderRows(preferred = selected?.key, focusRow = false) {
   if (current?.key !== selected?.key) renderSelection(current);
   if (focusRow) active?.focus({ preventScroll: true });
 }
+const placements = {
+  tokenControls: 'Are.na account menu', initRemember: 'Remembered sign-in', applyToken: 'Sign out',
+  rejectToken: 'Expired sign-in', sizeFor: 'Download sizes', preparePDFs: 'Prepare downloads',
+  setReplayMode: 'Open a different archive', loadProgress: 'Archive loading', load: 'Open archive',
+  browseMyChannels: 'My channels', browseArchives: 'Search results', browse: 'Search / channels',
+  pagination: 'Result pages', channelRow: 'Channel list item', card: 'Archive result card',
+  openArchive: 'Open archive', originalPDF: 'Download original PDF', mountCrossOrigin: 'Replay frame',
+  confirmUpload: 'Review and upload', finishUpload: 'Check upload and clean up',
+  arenaSession: 'Upload sign-in', resetDestinationReview: 'Destination changed',
+  requestBackup: 'Settings backup', pack: 'Pack PDF and WACZ', debuggerRun: 'Attach to capture tab',
+  checkTab: 'Check capture tab', putAsset: 'Upload transfer', setupAreNaSignIn: 'Are.na sign-in',
+};
+const locationName = (e) => placements[e.where] ?? e.where;
 function rowMeta(e) {
-  return `${e.surface} / ${e.where}${Object.hasOwn(drafts, e.key) ? ' · Edited' : reviewed.has(e.key) ? ' · Reviewed' : ''}`;
+  return `${e.surface} / ${locationName(e)}${Object.hasOwn(drafts, e.key) ? ' · Edited' : reviewed.has(e.key) ? ' · Reviewed' : ''}`;
 }
 function sourceUrl(e) {
   return `https://github.com/tuta-amb/upweb/blob/${catalog.revision}/${e.path}#L${e.line}`;
@@ -105,8 +118,8 @@ function renderSelection(entry) {
   $('empty').hidden = Boolean(entry);
   if (!entry) return;
   const { screen, surface, where, kind, key, text, slots } = entry;
-  $('screen-name').textContent = where;
-  $('where').textContent = `${surface}${screen === where ? '' : ` / ${screen}`} · ${kind === 'textContent' ? 'text' : kind}${entry.count > 1 ? ` · ${entry.count} linked uses` : ''}`;
+  $('screen-name').textContent = locationName(entry);
+  $('where').textContent = `${surface}${screen === where || surface === screen ? '' : ` / ${screen}`} · ${kind === 'textContent' ? 'text' : kind}${entry.count > 1 ? ` · ${entry.count} linked uses` : ''}`;
   $('source').href = sourceUrl(entry);
   $('original').textContent = text;
   edit.value = drafts[key] ?? text;

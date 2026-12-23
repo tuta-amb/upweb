@@ -1,11 +1,42 @@
 {
-  "home": { "caption": "Viewer home.", "url": "https://rwp-na.stag.lol/" },
-  "search": { "caption": "Viewer search, signed out.", "url": "https://rwp-na.stag.lol/#search" },
-  "channel": { "caption": "Viewer channel form.", "url": "https://rwp-na.stag.lol/#channel" },
-  "signin": { "caption": "Viewer sign-in dialog. No account used.", "url": "https://rwp-na.stag.lol/#sign-in" },
-  "archive": { "caption": "Archive replay header. The archived page comes from the selected block." },
-  "download": { "caption": "Archive download menu. The links depend on the selected block." },
-  "popup": { "caption": "Extension toolbar popup." },
-  "capture": { "caption": "Extension capture controls. A demo title and URL stand in for the page being captured." },
-  "upload": { "caption": "Extension Save panel. Fixture only; no upload or account used." }
+  "home": {
+    "caption": "Viewer home.",
+    "url": "https://rwp-na.stag.lol/",
+    "file": "home.webp"
+  },
+  "search": {
+    "caption": "Viewer search, signed out.",
+    "url": "https://rwp-na.stag.lol/#search",
+    "file": "search.webp"
+  },
+  "channel": {
+    "caption": "Viewer channel form.",
+    "url": "https://rwp-na.stag.lol/#channel",
+    "file": "channel.webp"
+  },
+  "signin": {
+    "caption": "Viewer sign-in dialog. No account used.",
+    "url": "https://rwp-na.stag.lol/",
+    "file": "signin.webp"
+  },
+  "archive": {
+    "caption": "Archive header fixture with a demo block title.",
+    "file": "archive.webp"
+  },
+  "download": {
+    "caption": "Archive download menu fixture. Sizes and links depend on the block.",
+    "file": "download.webp"
+  },
+  "popup": {
+    "caption": "Extension toolbar popup fixture.",
+    "file": "popup.webp"
+  },
+  "capture": {
+    "caption": "Extension capture controls. A demo title and URL stand in for the page being captured.",
+    "file": "capture.webp"
+  },
+  "upload": {
+    "caption": "Extension Save panel. Fixture only; no upload or account used.",
+    "file": "upload.webp"
+  }
 }
