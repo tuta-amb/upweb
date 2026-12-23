@@ -22,7 +22,7 @@ test("detects viewer inputs without redeploying for extension-only changes", (t)
   const manifest = (rwp, extension) => JSON.stringify({ dependencies: { replaywebpage: rwp, extension } });
   const lock = (rwp, extension, font) => `"replaywebpage@npm:${rwp}":\n  version: ${rwp}\n\n"extension@npm:${extension}":\n  version: ${extension}\n\n"@fontsource/ibm-plex-sans@npm:5.2.8":\n  checksum: ${font}\n`;
   git("init", "-q");
-  for (const dir of ["static", "viewer", "src"]) mkdirSync(join(cwd, dir));
+  for (const dir of ["static", "viewer", "src", "tests"]) mkdirSync(join(cwd, dir));
   put("viewer/index.html", "viewer");
   put("viewer/replay-bridge.html", "bridge");
   put("static/upweb.css", "style");
@@ -50,4 +50,7 @@ test("detects viewer inputs without redeploying for extension-only changes", (t)
   put("yarn.lock", lock("2.5.8", "2", "updated font checksum"));
   const font = commit();
   assert.equal(changed(replay, font), "true");
+  put("tests/replay-reload-browser.mjs", "correct replay browser fixture");
+  const fixture = commit();
+  assert.equal(changed(font, fixture), "true", "retest and publish the viewer after fixes to its replay gate");
 });
