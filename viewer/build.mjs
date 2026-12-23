@@ -7,7 +7,15 @@ const host = new URL("dist/viewer-replay-host/", root);
 async function copyAsset(from, to, target) {
   const source = new URL(from, root);
   const output = new URL(to, target);
-  if (from.endsWith(".html")) return writeFile(output, copy.renderCopyHtml(await readFile(source, "utf8")));
+  if (from.endsWith(".html")) {
+    try {
+      const html = await readFile(source, "utf8");
+      await writeFile(output, copy.renderCopyHtml(html));
+      return;
+    } catch (cause) {
+      throw new Error(`Could not render UI copy in ${from}`, { cause });
+    }
+  }
   return copyFile(source, output);
 }
 await Promise.all(

@@ -25,6 +25,7 @@ test('registry drives native HTML, extension manifest, and app code', () => {
   assert.equal(copy.renderCopyHtml('<p>{{copy:viewer.home.heading}}</p>'), '<p>Replay an Are.na archive</p>');
   assert.equal(copy.renderCopyJson('name', '{{copy:shared.brand.name}}'), 'upweb');
   assert.throws(() => copy.renderCopyHtml('{{copy:missing.copy}}'), /Unknown UI copy key/);
+  assert.throws(() => copy.renderCopyHtml('{{copy:viewer-home}}'), /Malformed UI copy marker/);
   assert.ok(catalog.entries.every((entry) => entry.locations.length), 'every registry key is used');
   assert.ok(catalog.entries.every((entry) => entry.locations.every(({ path }) => !path.startsWith('src/ui/') || path === 'src/ui/app.ts')));
   assert.equal(entries.get('extension.archiveManager.about.forkSourceLink').text, 'upweb source code');
