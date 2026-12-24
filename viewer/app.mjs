@@ -325,12 +325,12 @@ async function preparePDFs() {
     const pdf = await state.originalPDF();
     if (downloadState !== state) return;
     if (!$("download-pdf").hasAttribute("href"))
-      setDownload(0, track(pdf), `upweb-${state.id}.pdf`, pdf.size);
+      setDownload(0, track(pdf), `rwp-na-${state.id}.pdf`, pdf.size);
     const { stripArchive } = await import("./plain-pdf.mjs");
     const bytes = await stripArchive(await pdf.arrayBuffer(), new Uint8Array(await state.archive.arrayBuffer()));
     if (downloadState !== state) return;
     const plain = new Blob([bytes], { type: "application/pdf" });
-    setDownload(2, track(plain), `upweb-${state.id}-plain.pdf`, plain.size);
+    setDownload(2, track(plain), `rwp-na-${state.id}-plain.pdf`, plain.size);
     state.ready = true;
     message.hidden = true;
   } catch {
@@ -505,7 +505,7 @@ async function load() {
     loadProgress({ phase: "replay" });
     objectURL = URL.createObjectURL(archive);
     downloadState = { id: hash, originalPDF, archive };
-    setDownload(1, objectURL, `upweb-${hash}.wacz`, archive.size);
+    setDownload(1, objectURL, `rwp-na-${hash}.wacz`, archive.size);
     sizeFor("size-pdf", pdfSize);
     setReplayMode(title, hash);
     status(title);
