@@ -1,3 +1,4 @@
+import { STRINGS, formatCopy } from "../copy/runtime.mjs";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -155,8 +156,8 @@ try {
   });
   const origin = `chrome-extension://${new URL(worker.url()).host}`;
   const manifest = await worker.evaluate(() => chrome.runtime.getManifest());
-  assert.equal(manifest.name, "upweb");
-  assert.equal(manifest.action.default_title, "upweb");
+  assert.equal(manifest.name, "rwp-na");
+  assert.equal(manifest.action.default_title, "rwp-na");
   for (const size of [16, 32, 48, 128]) {
     const icon = await readFile(resolve(extension, manifest.icons[size]));
     assert.equal(icon.readUInt32BE(16), size);
@@ -167,7 +168,7 @@ try {
   }
   const launcher = await ctx.newPage();
   await launcher.goto(`${origin}/${manifest.action.default_popup}`);
-  assert.equal(await launcher.title(), "upweb");
+  assert.equal(await launcher.title(), "rwp-na");
   const launcherIcon = launcher.locator("header img");
   await launcherIcon.waitFor();
   assert.ok(
@@ -192,7 +193,7 @@ try {
   const settings = control.getByText("Capture settings", { exact: true });
   await settings.click();
   assert.equal(
-    await control.getByLabel("Maximum packaged PDF (decimal MB)").inputValue(),
+    await control.getByLabel(STRINGS.extension.capture.sizeLimitLabel).inputValue(),
     "250",
   );
   await settings.click();
@@ -232,7 +233,7 @@ try {
   assert.equal(await countTopMarker(control, before), 0);
   await control.getByRole("button", { name: "Capture cover" }).click();
   await control
-    .getByRole("button", { name: "Confirm, export PDF and start recording" })
+    .getByRole("button", { name: STRINGS.extension.capture.print.confirmButton })
     .waitFor({ timeout: 10000 });
   const png = Buffer.from(
     await control.evaluate(async () =>
@@ -272,18 +273,18 @@ try {
     document.querySelector("#test-scroller").remove();
   });
   await writeFile(resolve(files, "cover.png"), png);
-  await control.getByLabel("Apply automatic readability tweaks").uncheck();
-  await control.getByText("Automatic tweaks are off.").waitFor();
+  await control.getByLabel(STRINGS.extension.capture.print.readabilityToggle).uncheck();
+  await control.getByText(STRINGS.extension.capture.automaticTweaksAreOff).waitFor();
   await site.evaluate(
     () =>
       (document.querySelector("h1").textContent = "Manual changes are printed"),
   );
   await control.screenshot({ path: resolve(files, "capture-ui.png") });
   await control
-    .getByRole("button", { name: "Confirm, export PDF and start recording" })
+    .getByRole("button", { name: STRINGS.extension.capture.print.confirmButton })
     .click();
   await control
-    .getByText("Recording is on.", { exact: false })
+    .getByText(STRINGS.extension.capture.record.ingIsOnCaptureThePagesAnd, { exact: false })
     .waitFor({ timeout: 15000 });
   await site.getByRole("heading", { name: "First captured page" }).waitFor();
   await site.evaluate(async () => (await (await fetch("/fixture-large.bin")).arrayBuffer()).byteLength);
@@ -438,7 +439,7 @@ try {
   await picker.pressSequentially("_-bs");
   assert.equal(await picker.inputValue(), "_-bs");
   await control.getByRole("button", { name: "Review destination" }).click();
-  await control.getByText(/Upload to Private archive \(private\)\?/).waitFor();
+  await control.getByText(formatCopy(STRINGS.extension.capture.upload.confirmAudience, { destination: "Private archive (private)" })).waitFor();
   const calls = await control.evaluate(() => window.testArenaCalls);
   assert.equal(calls.at(-1).pathname, "/v3/channels/_-bs");
   assert.ok(calls.every(({ method, hasAuth }) => method === "GET" && hasAuth));
@@ -451,7 +452,7 @@ try {
     ["WACZ", "archive.wacz"],
   ]) {
     const event = control.waitForEvent("download");
-    await control.getByRole("button", { name: `Save ${kind} locally` }).click();
+    await control.getByRole("button", { name: kind === "PDF" ? STRINGS.extension.capture.save.pdfButton : STRINGS.extension.capture.save.waczButton }).click();
     await (await event).saveAs(resolve(files, path));
   }
   const pdf = await readFile(resolve(files, "embedded.pdf"));
@@ -606,7 +607,7 @@ try {
 
   await setStage("link-error");
   await clickUpload();
-  await control.getByText(/Could not upload to Are.na storage/).waitFor();
+  await control.getByText(STRINGS.extension.capture.upload.couldNotUploadToAreNaStorageTry).waitFor();
   assert.deepEqual(redirected, [], "Upload data must not follow a redirect");
   assert.ok(await captureStorage());
   assert.equal(await control.locator("#uploadTransfer").isVisible(), false);
@@ -626,7 +627,7 @@ try {
   const pdfDetail = control.locator("#uploadPdfDetail");
   const coverConfirmed = control.locator("#uploadCoverDetail").filter({ hasText: "Storage confirmed" });
   const pdfBar = control.locator("#uploadProgress");
-  const waitingForStorage = pdfDetail.filter({ hasText: /bytes.*waiting for storage confirmation/i });
+  const waitingForStorage = pdfDetail.filter({ hasText: /bytes.*waiting for upload confirmation/i });
 
   // Hold only the start of the PDF XHR so the cover can finish first. The
   // actual sends, progress events and responses all come from Chromium.
@@ -642,7 +643,7 @@ try {
   storageMode = "fail-pdf-response";
   await clickUpload();
   await coverConfirmed.waitFor();
-  await pdfDetail.filter({ hasText: "No recent byte count from Chrome" }).waitFor();
+  await pdfDetail.filter({ hasText: "No recent status update from Chrome" }).waitFor();
   assert.equal(await pdfBar.getAttribute("value"), null);
   assert.equal(storedAssets.length, 1, "Only the cover has reached storage");
   await noPrematureCreate();
@@ -651,7 +652,7 @@ try {
   await awaitStored();
   await noPrematureCreate();
   releaseStorage();
-  await control.getByText(/storage rejected .*HTTP 503/).waitFor();
+  await control.getByText(/rejected .*HTTP code 503/).waitFor();
   assert.equal(await control.locator("#uploadTransfer").isVisible(), false);
   assert.ok(await captureStorage());
   releaseStorage = undefined;
@@ -694,7 +695,7 @@ try {
     offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1,
   });
   await network.detach();
-  await control.getByText(/setting the replay link failed/).waitFor();
+  await control.getByText(/updating it with the replay link failed/).waitFor();
   assert.equal(await control.locator("#uploadTransfer").isVisible(), false);
   assert.ok(await captureStorage());
   assert.ok(await saveWacz.isVisible());
@@ -707,14 +708,14 @@ try {
   // Let the same verification pass see the failed processing result.
   await setStage("processing-failed");
   await control
-    .getByText(/Could not verify the PDF and archive range/)
+    .getByText(/verify the PDF and archive range/)
     .waitFor();
   assert.ok(await captureStorage());
 
   await setStage("wrong-range");
   await clickUpload();
   await control
-    .getByText(/Could not verify the PDF and archive range/)
+    .getByText(/verify the PDF and archive range/)
     .waitFor();
   assert.ok(await captureStorage());
   assert.ok(await saveWacz.isVisible());
@@ -725,7 +726,7 @@ try {
 
   await setStage("cleanup-error");
   await clickUpload();
-  await control.getByText(/Could not confirm local cleanup/).waitFor();
+  await control.getByText(/confirm the success of the local cleanup/).waitFor();
   assert.ok(await captureStorage());
   assert.ok(await saveWacz.isVisible());
 
@@ -761,7 +762,7 @@ try {
   });
   await setStage("available");
   await control
-    .getByText(/Saved block 234. Local WACZ copy removed/)
+    .getByText(formatCopy(STRINGS.extension.capture.upload.savedAndCleaned, { blockId: 234 }))
     .waitFor({ timeout: 25_000 });
   assert.equal(
     (await getCalls())
@@ -810,7 +811,7 @@ try {
     ],
   );
   const savedPdf = control.waitForEvent("download");
-  await control.getByRole("button", { name: "Save PDF locally" }).click();
+  await control.getByRole("button", { name: STRINGS.extension.capture.save.pdfButton }).click();
   await (await savedPdf).saveAs(resolve(files, "post-upload.pdf"));
   assert.equal(
     hash(await readFile(resolve(files, "post-upload.pdf"))),

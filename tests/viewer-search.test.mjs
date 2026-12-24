@@ -1,3 +1,4 @@
+import { STRINGS } from "../copy/runtime.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { blockPageURL, channelPageURL, currentProfile, identifyChannel, identifyUserID, listOwnedChannels, resolveChannel, searchArchives } from "../viewer/arena.mjs";
@@ -82,7 +83,7 @@ test("private replay authorizes the API only and uses its CDN URL without creden
     [capture.attachment.url, { Range: "bytes=5-8" }],
   ]);
   hits.length = 0;
-  await assert.rejects(openArchive("123", { ...options, token: undefined }), /not public/);
+  await assert.rejects(openArchive("123", { ...options, token: undefined }), { message: STRINGS.viewer.archive.thisBlockWasNotFoundOrIs });
   assert.deepEqual(hits, [["https://api.are.na/v3/blocks/123", undefined]]);
 });
 

@@ -1,3 +1,4 @@
+import { STRINGS } from "../copy/runtime.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -48,5 +49,5 @@ test("plain PDF removes the WACZ bytes and attachment indexes, preserving page d
   assert.equal(out.catalog.lookup(PDFName.of("Names")).has(PDFName.of("EmbeddedFiles")), false);
   assert.equal(Buffer.from(plain).includes(wacz), false);
   assert(plain.length < bytes.length);
-  await assert.rejects(stripArchive(bytes, new Uint8Array(wacz.length)), /safely remove/);
+  await assert.rejects(stripArchive(bytes, new Uint8Array(wacz.length)), { message: STRINGS.viewer.archive.download.plainPdf.cannotStripArchive });
 });

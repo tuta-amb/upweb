@@ -1,3 +1,4 @@
+import { STRINGS, formatCopy } from "../copy/runtime.mjs";
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { chromium } from "playwright-core";
@@ -284,7 +285,7 @@ try {
   });
   await page.goto(origin);
   await page
-    .getByRole("heading", { name: "Replay an Are.na archive" })
+    .getByRole("heading", { name: STRINGS.viewer.home.heading })
     .waitFor();
   const downloadLink = page.getByRole("link", {
     name: "Download archive (.wacz)",
@@ -293,27 +294,27 @@ try {
   assert.equal(await blockLink.count(), 0);
   assert.equal(await page.locator("#archive-arena").getAttribute("href"), null);
   await page.screenshot({ path: `${fixture}/viewer-landing.png` });
-  const open = page.getByLabel("Are.na block URL or ID");
+  const open = page.getByLabel(STRINGS.viewer.archive.openForm.inputLabel);
   await open.fill("https://www.are.na/fixture/_-notes");
   await page.getByRole("button", { name: "Open archive" }).click();
   await page.waitForURL(/#channel\?ref=_-notes$/);
-  await page.getByText(/Sign in to Are.na to search/).waitFor();
+  await page.getByText(STRINGS.viewer.search.signInToAreNaToSearchAreNa).waitFor();
   await page.getByRole("link", { name: "rwp-na home" }).click();
   await page
-    .getByLabel("Are.na block URL or ID")
+    .getByLabel(STRINGS.viewer.archive.openForm.inputLabel)
     .fill("https://www.are.na/block/404");
   await page.getByRole("button", { name: "Open archive" }).click();
-  await page.getByText("This block was not found or is not public. Sign in to Are.na to open private blocks.").waitFor();
-  await page.getByLabel("Are.na block URL or ID").fill("422");
+  await page.getByText(STRINGS.viewer.archive.thisBlockWasNotFoundOrIs).waitFor();
+  await page.getByLabel(STRINGS.viewer.archive.openForm.inputLabel).fill("422");
   await page.getByRole("button", { name: "Open archive" }).click();
   await page
-    .getByText("This block does not contain an upweb PDF with a WACZ archive.")
+    .getByText(STRINGS.viewer.archive.thisBlockDoesNotContainAnUpweb)
     .waitFor();
-  await page.getByLabel("Are.na block URL or ID").fill("123");
+  await page.getByLabel(STRINGS.viewer.archive.openForm.inputLabel).fill("123");
   await page.getByRole("button", { name: "Open archive" }).click();
   if (useS3) {
     const bar = page.getByRole("progressbar");
-    await page.getByText("Connecting to archive storage…").waitFor();
+    await page.getByText(STRINGS.viewer.connectingToArchiveStorage).waitFor();
     assert.equal(await bar.getAttribute("value"), null);
     await page.waitForFunction(() => {
       const progress = document.getElementById("archive-load-progress");
@@ -333,7 +334,7 @@ try {
   await checkAreNaBlock(blockLink, 123, { open: mode === "cdn" });
   const downloads = page.getByRole("button", { name: "Download", exact: true });
   const menu = page.getByRole("button", { name: "rwp-na", exact: true });
-  const quickOpen = page.getByRole("button", { name: "Open new block", exact: true });
+  const quickOpen = page.getByRole("button", { name: STRINGS.viewer.archive.quickOpenMenu, exact: true });
   await menu.click();
   assert.equal(await page.locator("#archive-menu-panel a:visible").count(), 3);
   await page.keyboard.press("Escape");
@@ -348,9 +349,9 @@ try {
     assert.equal(await download.failure(), null);
     return readFile(await download.path());
   }
-  assert.deepEqual(await downloadFile(downloadLink, "upweb-123.wacz"), wacz);
-  assert.deepEqual(await downloadFile(pdfLink, "upweb-123.pdf"), pdf);
-  const plain = await downloadFile(plainLink, "upweb-123-plain.pdf");
+  assert.deepEqual(await downloadFile(downloadLink, "rwp-na-123.wacz"), wacz);
+  assert.deepEqual(await downloadFile(pdfLink, "rwp-na-123.pdf"), pdf);
+  const plain = await downloadFile(plainLink, "rwp-na-123-plain.pdf");
   const stripped = await PDFDocument.load(plain);
   assert.equal(stripped.getPageCount(), (await PDFDocument.load(pdf)).getPageCount());
   assert.equal(stripped.catalog.has(PDFName.of("AF")), false);
@@ -416,7 +417,7 @@ try {
     assert.equal(await capturedPage.evaluate(() => getComputedStyle(document.querySelector("main")).color), "rgb(16, 74, 103)");
     assert.equal(await page.locator("#replay-note").isVisible(), false);
   } else {
-    assert.match(await page.locator("#replay-note").innerText(), /Safe preview/);
+    assert.equal(await page.locator("#replay-note").innerText(), STRINGS.viewer.archive.safePreviewArchivedStylesImagesAndScripts);
   }
   await capturedPage.getByRole("link", { name: "Second page" }).click();
   await capturedPage.getByRole("heading", { name: "Second captured page" }).waitFor();
@@ -434,11 +435,11 @@ try {
   await open.fill("are.na/channel/_-notes");
   await page.getByRole("button", { name: "Open", exact: true }).click();
   await page.waitForURL(/#channel\?ref=_-notes$/);
-  await page.getByText(/Sign in to Are.na to search/).waitFor();
+  await page.getByText(STRINGS.viewer.search.signInToAreNaToSearchAreNa).waitFor();
   await page.getByRole("link", { name: "rwp-na home" }).click();
   await open.fill("404");
   await page.getByRole("button", { name: "Open archive" }).click();
-  await page.getByText("This block was not found or is not public. Sign in to Are.na to open private blocks.").waitFor();
+  await page.getByText(STRINGS.viewer.archive.thisBlockWasNotFoundOrIs).waitFor();
   assert.equal(await downloadLink.count(), 0);
   assert.equal(await blockLink.count(), 0);
   assert.equal(await page.locator("#archive-arena").getAttribute("href"), null);
@@ -447,14 +448,14 @@ try {
     await page.setViewportSize({ width: 1120, height: 760 });
     const channelLink = page.locator(".browse-heading").getByRole("link", { name: "On Are.na", exact: true });
     await page.goto(`${origin}#channel?ref=_-notes`);
-    await page.getByText(/Sign in to Are.na to search/).waitFor();
+    await page.getByText(STRINGS.viewer.search.signInToAreNaToSearchAreNa).waitFor();
     await channelLink.waitFor();
     assert.equal(await channelLink.getAttribute("href"), "https://www.are.na/channel/_-notes");
     assert.equal(await channelLink.getAttribute("target"), "_blank");
     assert.equal(await channelLink.getAttribute("rel"), "noopener noreferrer");
     assert.equal(await page.locator("#results li").count(), 0);
     await page.getByRole("link", { name: "Search", exact: true }).click();
-    await page.getByText(/Sign in to Are.na to search/).waitFor();
+    await page.getByText(STRINGS.viewer.search.signInToAreNaToSearchAreNa).waitFor();
     await page.getByRole("heading", { name: "Search archives", exact: true }).waitFor();
     await channelLink.waitFor({ state: "detached" });
     assert.equal(await page.locator("#channel-arena").getAttribute("href"), null);
@@ -493,7 +494,7 @@ try {
     assert.equal(searches.at(-1)[0].page, "2");
     assert.equal(searches.at(-1)[0].seed, searches.at(-2)[0].seed);
     await page.getByRole("link", { name: "Channel", exact: true }).click();
-    await page.getByLabel("Are.na channel URL, slug, or ID").fill("https://www.are.na/fixture/_-notes");
+    await page.getByLabel(STRINGS.viewer.search.areNaChannelURLSlugOrID).fill("https://www.are.na/fixture/_-notes");
     await page.getByLabel("Sort", { exact: true }).selectOption("name_asc");
     await page.locator("#browse-form").getByRole("button", { name: "Search" }).click();
     await page.getByRole("heading", { name: "Private research", exact: true }).waitFor();
@@ -505,7 +506,7 @@ try {
     assert.deepEqual(channelRequests, [["/v3/channels/_-notes", `Bearer ${token}`]]);
     assert.equal(searches.at(-1)[0].channel_id, "91");
     assert.equal(searches.at(-1)[0].sort, "name_asc");
-    await page.getByLabel("Are.na channel URL, slug, or ID").fill("91");
+    await page.getByLabel(STRINGS.viewer.search.areNaChannelURLSlugOrID).fill("91");
     await page.getByLabel("User ID (optional)").fill("31");
     await page.locator("#browse-form").getByRole("button", { name: "Search" }).click();
     await page.getByRole("heading", { name: "Channel 91", exact: true }).waitFor();
@@ -517,7 +518,7 @@ try {
     assert.equal(await channelLink.getAttribute("href"), "https://www.are.na/channel/91");
     await page.getByLabel("Search terms").fill("No matching capture");
     await page.locator("#browse-form").getByRole("button", { name: "Search" }).click();
-    await page.getByText("No upweb archives found on this page.").waitFor();
+    await page.getByText(STRINGS.viewer.search.empty).waitFor();
     assert.equal(await channelLink.getAttribute("href"), "https://www.are.na/channel/91");
     await account.waitFor();
     await page.waitForFunction(() => document.querySelector("#token-avatar").naturalWidth === 20);
@@ -548,20 +549,20 @@ try {
     await page.goBack();
     await page.getByRole("heading", { name: "Private research", exact: true }).waitFor();
     await account.click();
-    await page.getByText("Signed in as @fixture-viewer · User ID 31").waitFor();
-    await page.getByText(/Sign-in ends when you reload or close this tab./i).waitFor();
+    await page.getByText(formatCopy(STRINGS.viewer.signIn.accountDetails, { username: "fixture-viewer", userId: 31 })).waitFor();
+    await page.getByText(/session ends when you reload or close this tab/i).waitFor();
     oauth.badToken = true;
     await continueToAreNa.click();
     await page.getByText(/Are.na rejected this sign-in/).waitFor();
     assert.equal(await signOut.isVisible(), false, "a rejected grant clears the viewer session");
     await page.getByRole("button", { name: "Cancel" }).click();
-    await page.getByText(/Sign in to Are.na to search/).waitFor();
+    await page.getByText(STRINGS.viewer.search.signInToAreNaToSearchAreNa).waitFor();
     console.log("Search, private replay, PKCE, rejected state, bearer scoping, and revoked grant passed.");
   }
   if (split) {
     await page.setViewportSize({ width: 1120, height: 760 });
     await page.getByRole("link", { name: "Search", exact: true }).click();
-    await page.getByText(/Sign in to Are.na to search/).waitFor();
+    await page.getByText(STRINGS.viewer.search.signInToAreNaToSearchAreNa).waitFor();
     const remember = page.getByRole("checkbox", { name: /Remember sign-in/ });
     const result = page.getByRole("link", { name: /Private research notebook/ });
     await signIn.click();
@@ -570,7 +571,7 @@ try {
     await continueToAreNa.click();
     await result.waitFor();
     await page.reload();
-    await page.getByText(/Sign in to Are.na to search/).waitFor();
+    await page.getByText(STRINGS.viewer.search.signInToAreNaToSearchAreNa).waitFor();
     await signIn.click();
     await remember.waitFor();
     assert.equal(await remember.isChecked(), false);
@@ -595,9 +596,9 @@ try {
     assert.equal(await remember.isChecked(), true);
     await page.getByText("Remembered on this browser.").waitFor();
     await signOut.click();
-    await page.getByText(/This block was not found or is not public/).waitFor();
+    await page.getByText(STRINGS.viewer.archive.thisBlockWasNotFoundOrIs).waitFor();
     await page.reload();
-    await page.getByText(/This block was not found or is not public/).waitFor();
+    await page.getByText(STRINGS.viewer.archive.thisBlockWasNotFoundOrIs).waitFor();
     assert.deepEqual(blockRequests.at(-1), [125, undefined]);
     console.log("Opt-in token survives reload, opens a private archive across origins, then is removed by sign-out.");
   }

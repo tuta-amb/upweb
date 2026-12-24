@@ -15,20 +15,20 @@ const entries = new Map(catalog.entries.map((entry) => [entry.id, entry]));
 
 test('registry drives native HTML, extension manifest, and app code', () => {
   const intro = entries.get('viewer.home.intro');
-  assert.match(intro.text, /^upweb saves a readable PDF/);
+  assert.equal(intro.text, STRINGS.viewer.home.intro);
   assert.equal(intro.locations[0].path, 'viewer/index.html');
   const confirm = entries.get('extension.capture.upload.confirmButton');
   assert.equal(confirm.text, 'Confirm upload');
   assert.equal(confirm.locations[0].path, 'src/upweb/control.ts');
   const opens = entries.get('viewer.archive.openButton');
   assert.deepEqual(new Set(opens.locations.map((where) => where.path)), new Set(['viewer/index.html', 'viewer/app.mjs']));
-  assert.equal(copy.renderCopyHtml('<p>{{copy:viewer.home.heading}}</p>'), '<p>Replay an Are.na archive</p>');
-  assert.equal(copy.renderCopyJson('name', '{{copy:shared.brand.name}}'), 'upweb');
+  assert.equal(copy.renderCopyHtml('<p>{{copy:viewer.home.heading}}</p>'), `<p>${STRINGS.viewer.home.heading}</p>`);
+  assert.equal(copy.renderCopyJson('name', '{{copy:shared.brand.name}}'), 'rwp-na');
   assert.throws(() => copy.renderCopyHtml('{{copy:missing.copy}}'), /Unknown UI copy key/);
   assert.throws(() => copy.renderCopyHtml('{{copy:viewer-home}}'), /Malformed UI copy marker/);
   assert.ok(catalog.entries.every((entry) => entry.locations.length), 'every registry key is used');
   assert.ok(catalog.entries.every((entry) => entry.locations.every(({ path }) => !path.startsWith('src/ui/') || path === 'src/ui/app.ts')));
-  assert.equal(entries.get('extension.archiveManager.about.forkSourceLink').text, 'upweb source code');
+  assert.equal(entries.get('extension.archiveManager.about.forkSourceLink').text, STRINGS.extension.archiveManager.about.forkSourceLink);
 });
 
 test('named fields support reordering and treat interpolated values as text', () => {

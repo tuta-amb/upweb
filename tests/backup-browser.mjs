@@ -1,3 +1,4 @@
+import { STRINGS } from "../copy/runtime.mjs";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, rm } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
@@ -207,7 +208,7 @@ try {
   assert.equal(exported.upwebToken, undefined);
   assert.equal(exported.upwebChannel, undefined);
   assert.equal(
-    await after.getByLabel("Maximum packaged PDF (decimal MB)").inputValue(),
+    await after.getByLabel(STRINGS.extension.capture.sizeLimitLabel).inputValue(),
     "125",
   );
   // A viewer page can write garbage or fake sensitive fields, but they are never imported.
@@ -237,7 +238,7 @@ try {
     chrome.storage.local.set({ upwebCap: 135_000_000 }),
   );
   await after
-    .getByText("Backup is out of date. Update it when rwp-na is available.", {
+    .getByText(STRINGS.extension.capture.backup.isOutOfDateUpdateIt, {
       exact: true,
     })
     .waitFor({ timeout: 12000 });
