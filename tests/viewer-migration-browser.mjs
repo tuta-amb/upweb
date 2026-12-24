@@ -1,3 +1,4 @@
+import { STRINGS } from "../copy/runtime.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -165,7 +166,7 @@ try {
       denyRetirement = true;
       await page.goto(`${base}${root}`);
       await openDialog(page);
-      await page.getByText(/Could not retire the old replay worker/).waitFor();
+      await page.getByText(STRINGS.viewer.signIn.migration.couldNotRetireTheOldReplayWorker).waitFor();
       assert.equal(await getToken(page), "");
       assert.deepEqual(await paths(page), [scope]);
       denyRetirement = false;
@@ -178,7 +179,7 @@ try {
       await register(page, `${root}controller.js`);
       await page.goto(`${base}${root}`);
       await openDialog(page);
-      await page.getByText(/A service worker controls this viewer/).waitFor();
+      await page.getByText(/A service worker still controls this viewer/).waitFor();
       assert.equal(await getToken(page), "");
       assert.deepEqual(await paths(page), [root]);
       await context.close();

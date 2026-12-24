@@ -1,3 +1,4 @@
+import { STRINGS } from "../copy/runtime.mjs";
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -23,7 +24,7 @@ try {
   const url = `http://127.0.0.1:${server.address().port}/`;
   await page.goto(url);
   await page.getByRole('searchbox').fill('viewer.home.intro');
-  assert.match(await page.locator('#original').innerText(), /upweb saves a readable PDF/);
+  assert.equal(await page.locator('#original').innerText(), STRINGS.viewer.home.intro);
   await page.getByText('Screen reference', { exact: true }).click();
   assert.ok(await page.locator('#reference-image').evaluate((image) => image.complete && image.naturalWidth > 0));
   if (process.env.UPWEB_OUTPUT) {
@@ -48,8 +49,8 @@ try {
   await page.getByRole('button', { name: 'Close patch preview' }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('combobox', { name: 'Surface' }).selectOption('Extension');
-  await page.getByRole('searchbox').fill('Saved block');
-  assert.match(await page.locator('#original').innerText(), /Saved block \$blockId/);
+  await page.getByRole('searchbox').fill('extension.capture.upload.savedAndCleaned');
+  assert.equal(await page.locator('#original').innerText(), STRINGS.extension.capture.upload.savedAndCleaned);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
   await page.locator('#edit').fill('Saved');
   assert.match(await page.locator('#error').innerText(), /Keep each field/);

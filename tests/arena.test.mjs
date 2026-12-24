@@ -1,3 +1,4 @@
+import { STRINGS, formatCopy } from "../copy/runtime.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -293,7 +294,7 @@ test("validates the entire presigned pair before sending bytes and cancels its s
               });
             }),
     }),
-    /cover.png \(HTTP 403\)/,
+    { message: formatCopy(STRINGS.extension.capture.areNa.storageRejected, { file: "cover.png", status: 403 }) },
   );
   assert.equal(cancelled, true);
 });

@@ -1,3 +1,4 @@
+import { STRINGS } from "../copy/runtime.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { openArchive } from "../viewer/archive.mjs";
@@ -95,7 +96,7 @@ test("does not try the mount for an unknown attachment key shape", async () => {
 
 test("rejects image URLs before making an attachment request", async () => {
   const f = fixture({ url: "https://images.are.na/123/cover.jpg" });
-  await assert.rejects(f.run(), /not an Are.na attachment URL/);
+  await assert.rejects(f.run(), { message: STRINGS.viewer.archive.thisIsNotAnAreNaAttachmentURL });
   assert.deepEqual(f.hits, []);
 });
 
