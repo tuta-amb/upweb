@@ -31,10 +31,10 @@
       "backup": {
         "couldNotOpenRwpNa": "Couldn't open rwp-na viewer.",
         "couldNotOpenRwpNaForSettings": "Couldn't open rwp-na to backup settings.",
-        "couldNotReachBackupStorageOnRwp": "Couldn't backup data to rwp-na. Local data is unaffected.",
+        "couldNotReachBackupStorageOnRwp": "Couldn't back up data to rwp-na. Local data is unaffected.",
         "couldNotReachRwpNaSettingsStorage": "Couldn't reach rwp-na for storing settings.",
         "heading": "Settings backup",
-        "help": "Back up your settings to rwp-na to persist them across extension reinstalls. The token isn't included but still effectively persists using the synced sign-in flow (if you choose to remember login). Captured archived aren't saved.",
+        "help": "Back up your settings to rwp-na to persist them across extension reinstalls. The token isn't included but still effectively persists using the synced sign-in flow (if you choose to remember login). Captured archives aren't saved.",
         "isOffRetryDeletingTheSaved": "Backup is off, try deleting the saved copy when rwp-na is available.",
         "isOutOfDateUpdateIt": "Backup is out of date, update it when rwp-na is available.",
         "noSavedSettingsFoundOnRwpNa": "No saved settings found on rwp-na.",
@@ -59,7 +59,7 @@
       "cover": {
         "capturedCheckThePrintTweaksAnd": "Cover image successfully captured. Check the print tweaks manually to make sure it looks right, then proceed.",
         "heading": "01 / Cover and print preview",
-        "instructions": "Wait for the page to load before capturing the 1200 × 1200 cover (print tweaks are applird after capturing).",
+        "instructions": "Wait for the page to load before capturing the 1200 × 1200 cover (print tweaks are applied after capturing).",
         "previewLink": "Preview the cover",
         "showWebsite": "Show website"
       },
@@ -85,7 +85,7 @@
       "pageTitle": "rwp-na · Capture",
       "print": {
         "confirmButton": "Export the printed PDF and start the archive recording",
-        "instructions": "Toggle the automatic tweaks, or modify the page yourself with DevTools to make the layout duitable for a printed PDF. Close DevTools before printing without reloading.",
+        "instructions": "Toggle the automatic tweaks, or modify the page yourself with DevTools to make the layout suitable for a printed PDF. Close DevTools before printing without reloading.",
         "readabilityToggle": "Automatic readability tweaks"
       },
       "printingThisVersionOfThePage": "Printing the page to PDF…",
@@ -116,7 +116,7 @@
         "areNaRejectedThisSignInSignIn": "Are.na rejected this sign-in, try signing in again.",
         "areNaSignInIsAvailableOnlyIn": "Are.na sign-in is only available in a regular browser window :(.",
         "couldNotReachTheAreNaViewerSign": "Couldn't reach the Are.na viewer for credentials. Try again.",
-        "moreThanOneAreNaAccountIsSigned": "More than one Are.na account is signed in on the viewer. Please sign out in from the extra tabs before uploading.",
+        "moreThanOneAreNaAccountIsSigned": "More than one Are.na account is signed in on the viewer. Please sign out in the extra tabs before uploading.",
         "notSignedIn": "Not signed in.",
         "signedInToAreNa": "Signed in to Are.na."
       },
@@ -143,7 +143,7 @@
         "checkingSignIn": "Checking Are.na sign-in…",
         "confirmAudience": "Are you sure you want to upload to $destination?",
         "confirmButton": "Confirm upload",
-        "couldNotUploadToAreNaStorageTry": "Couldn;t upload to Are.na storage, try again :(.",
+        "couldNotUploadToAreNaStorageTry": "Couldn't upload to Are.na storage, try again :(.",
         "couldNotVerifyThePDFAndArchive": "Wasn't able to verify the PDF and archive range on block $blockId, so the local capture is kept.",
         "cover": "Cover:",
         "creatingTheAreNaBlock": "Creating the Are.na block…",
@@ -168,7 +168,7 @@
         "retryAddingReplayLink": "Retry adding replay link",
         "retryLocalCleanup": "Retry local cleanup",
         "reviewDestinationButton": "Review destination",
-        "savedAndCleaned": "Block $blockId saved succesfully! The local capture was automatically deleted.",
+        "savedAndCleaned": "Block $blockId saved successfully! The local capture was automatically deleted.",
         "savedCleanupUnconfirmed": "Saved block $blockId, but couldn't confirm the success of the local cleanup.",
         "searchByNameOrEnterASlug": "Search by name, or enter a slug/ID number",
         "signInToAreNaFromTheUpload": "Sign in to Are.na (in the upload section) first.",
@@ -176,7 +176,7 @@
         "suppressFeedActivity": "Suppress feed activity",
         "theAreNaStorageUploadStopped": "The Are.na upload was stopped.",
         "theAreNaStorageUploadTimedOutTry": "The Are.na upload timed out, try again later.",
-        "theLastCreateRequestDidNotConfirm": "The last block-create request didn't succesfully return a block ID. Try checking the destination channel before making a new capture.",
+        "theLastCreateRequestDidNotConfirm": "The last block-create request didn't successfully return a block ID. Try checking the destination channel before making a new capture.",
         "thisBlockWasCreatedUnderADifferent": "This block was created under a different sign-in. Finalize it in Are.na, or return to the original sign-in.",
         "visibilityUnknown": "visibility unknown",
         "waitingForStorageConfirmation": "Waiting for upload confirmation…"
@@ -213,7 +213,7 @@
   "viewer": {
     "archive": {
       "areNaCouldNotProcessTheAttachment": "Are.na wasn't able to process the attachment file.",
-      "areNaGrantedAccessToTheBlockBut": "The block was succesfully fetched, but the attachment URL errored out.",
+      "areNaGrantedAccessToTheBlockBut": "The block was successfully fetched, but the attachment URL errored out.",
       "areNaIsLimitingRequestsTryAgainIn": "Are.na is rate-limiting requests. Try again in a minute, on a different account, or a different IP.",
       "areNaIsStillProcessingThisBlockTry": "Are.na is still processing this block, try again shortly.",
       "areNaRejectedThisSignInSignIn": "Are.na rejected this sign-in, please sign in again to open private blocks.",
