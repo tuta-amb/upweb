@@ -1,5 +1,27 @@
 import { STRINGS } from "../copy/runtime.mjs";
-export function mountReplay(container, objectURL, source, replayBase) {
+// ReplayWeb.page loads its frame once the worker is registered, which can be
+// before the worker is able to serve it. Wait for activation so the frame's
+// first request does not fall through to the network on a slow first visit.
+async function replayWorkerActive(replayBase) {
+  try {
+    const script = new URL("sw.js?serveIndex=1", new URL(replayBase, location.href));
+    const registration = await navigator.serviceWorker.register(script, { scope: replayBase });
+    const worker = registration.active ?? registration.waiting ?? registration.installing;
+    if (!worker || worker.state === "activated") return;
+    await new Promise((resolve) => {
+      setTimeout(resolve, 15_000);
+      worker.addEventListener("statechange", () => {
+        if (worker.state === "activated" || worker.state === "redundant") resolve();
+      });
+    });
+  } catch {
+    // ReplayWeb.page reports registration failures itself.
+  }
+}
+
+export async function mountReplay(container, objectURL, source, replayBase, signal) {
+  await replayWorkerActive(replayBase);
+  if (signal?.aborted) return;
   const player = document.createElement("replay-web-page");
   player.setAttribute("source", `${objectURL}#archive.wacz`);
   if (source) player.setAttribute("url", source);

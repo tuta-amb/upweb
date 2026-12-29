@@ -18,6 +18,9 @@ const mirrorPath = `/arena-attachments/123/${filename}`;
 const mode = process.env.FIXTURE_CDN ?? "cdn";
 const useS3 = mode === "range";
 const split = mode === "split";
+// Hold the replay worker in "installing" longer than ReplayWeb.page's own
+// reload retries, as on a slow device's first visit.
+const slowInstall = 'self.addEventListener("install", (event) => event.waitUntil(new Promise((done) => setTimeout(done, 1000))));\n';
 const s3Ranges = [];
 const cdnRanges = [];
 const token = "fixture-oauth-value";
@@ -76,6 +79,7 @@ const replay = createServer(async (req, res) => {
   res.setHeader("Content-Type", types[asset.split(".").at(-1)]);
   assert.equal(req.headers.authorization, undefined, "The replay host never receives the token");
   let body = await readFile(resolve("dist/viewer-replay-host", asset));
+  if (asset === "player/sw.js") body = slowInstall + body;
   if (asset === "index.html") body = body.toString().replace(
     'name="upweb-viewer-origin" content="https://rwp-na.stag.lol"',
     `name="upweb-viewer-origin" content="${new URL(origin).origin}"`,
@@ -113,6 +117,7 @@ const server = createServer(async (req, res) => {
       return res.writeHead(404).end();
     const asset = path.endsWith("/oauth") ? "index.html" : path.slice("/viewer/".length) || "index.html";
     let body = await readFile(resolve("dist/viewer", asset));
+    if (asset === "isolated-replay/sw.js") body = slowInstall + body;
     if (asset === "index.html") {
       body = body.toString().replace(
         'name="upweb-replay-host" content="https://sandbox-rwp-na.stag.lol/"',

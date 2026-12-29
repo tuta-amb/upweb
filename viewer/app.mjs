@@ -515,7 +515,7 @@ async function load() {
       const note = $("replay-note");
       note.textContent = STRINGS.viewer.archive.safePreviewArchivedStylesImagesAndScripts;
       note.hidden = false;
-      mountReplay($("replay"), objectURL, source, "./isolated-replay/");
+      await mountReplay($("replay"), objectURL, source, "./isolated-replay/", request.signal);
     }
   } catch (error) {
     if (!request.signal.aborted) {
