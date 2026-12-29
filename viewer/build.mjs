@@ -7,6 +7,7 @@ const dest = new URL("dist/viewer/", root);
 const host = new URL("dist/viewer-replay-host/", root);
 const readVersion = async (manifest) =>
   JSON.parse(await readFile(new URL(manifest, root), "utf8")).version;
+// Shown in the viewer menu and the front-page footer.
 const buildInfo = {
   version: await readVersion("package.json"),
   commit: execFileSync("git", ["rev-parse", "--short=7", "HEAD"], { cwd: root, encoding: "utf8" }).trim(),
