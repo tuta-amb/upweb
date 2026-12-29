@@ -50,7 +50,8 @@ if ! git diff --cached --quiet -- .github/workflows .github/actions .github/scri
 fi
 
 # The commit is made without running anything from the candidate tree.
-git -c core.hooksPath=/dev/null commit -m 'Merge upstream ArchiveWeb.page main'
+git -c core.hooksPath=/dev/null commit -m 'Merge upstream ArchiveWeb.page main' \
+  -m 'Co-authored-by: Sakuya Izayoi <agent@stag.lol>'
 git branch sync-candidate HEAD
 git bundle create "$bundle" refs/heads/sync-candidate "^$base"
 printf 'status=candidate\nsha=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"

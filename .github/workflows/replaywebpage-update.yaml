@@ -96,7 +96,7 @@ jobs:
           git switch --detach "$base"
           git -c user.name=tuta-amb -c user.email=146651411+tuta-amb@users.noreply.github.com \
             merge --no-ff --no-edit -m 'Merge the tested ReplayWeb.page dependency bump' \
-            -m 'Co-authored-by: Instinct <o.o@mail.instinct.com>' "$head"
+            -m 'Co-authored-by: Sakuya Izayoi <agent@stag.lol>' "$head"
           revision=$(git rev-parse HEAD)
           [[ "$(git show -s --format=%P "$revision")" == "$base $head" ]]
           fork=$(git merge-base "$base" "$head")
