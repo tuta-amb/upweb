@@ -15,7 +15,7 @@ import { ElectronRecorder } from "./electron-recorder";
 import {
   ElectronReplayApp,
   STATIC_PREFIX,
-} from "replaywebpage/src/electron-replay-app";
+} from "../../node_modules/replaywebpage/src/electron/replay-app";
 
 import path from "path";
 
