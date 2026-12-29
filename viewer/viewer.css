@@ -90,6 +90,7 @@ body.loaded {
 }
 #archive-menu-panel { inset: 100% auto auto 0; inline-size: 160px; }
 #archive-menu-panel nav { display: grid; gap: 0; }
+#build-version { order: 1; display: grid; margin: 0; padding: 6px 11px; border-block-start: 1px solid #444; color: #a8a8a8; font-size: 11px; line-height: 1.5; }
 #archive-menu-panel :is(a, .token-button), #download-panel a {
   display: flex; align-items: center; min-block-size: 36px; padding: 5px 11px;
   color: #f4f4f4; background: transparent; border: 0; text-decoration: none;

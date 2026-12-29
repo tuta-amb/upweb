@@ -14,6 +14,8 @@ function viewerDependencies(ref) {
     .sort(([a], [b]) => a.localeCompare(b));
   return JSON.stringify({
     build: manifest.scripts?.["build:viewer"],
+    // The viewer menu shows this number.
+    version: manifest.version,
     packages: packages.map((name) => manifest.dependencies?.[name] ?? manifest.devDependencies?.[name]),
     locks: entries.filter((entry) => assetLockBlock.test(entry)),
     resolutions,

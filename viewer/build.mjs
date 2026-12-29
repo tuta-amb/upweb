@@ -1,16 +1,25 @@
+import { execFileSync } from "node:child_process";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import copy from "../copy/render.cjs";
 
 const root = new URL("../", import.meta.url);
 const dest = new URL("dist/viewer/", root);
 const host = new URL("dist/viewer-replay-host/", root);
+const readVersion = async (manifest) =>
+  JSON.parse(await readFile(new URL(manifest, root), "utf8")).version;
+const buildInfo = {
+  version: await readVersion("package.json"),
+  commit: execFileSync("git", ["rev-parse", "--short=7", "HEAD"], { cwd: root, encoding: "utf8" }).trim(),
+  replayWebPage: await readVersion("node_modules/replaywebpage/package.json"),
+};
 async function copyAsset(from, to, target) {
   const source = new URL(from, root);
   const output = new URL(to, target);
   if (from.endsWith(".html")) {
     try {
       const html = await readFile(source, "utf8");
-      await writeFile(output, copy.renderCopyHtml(html));
+      const rendered = copy.renderCopyHtml(html);
+      await writeFile(output, rendered.replace(/\{\{build:(\w+)\}\}/g, (_match, key) => buildInfo[key]));
       return;
     } catch (cause) {
       throw new Error(`Could not render UI copy in ${from}`, { cause });

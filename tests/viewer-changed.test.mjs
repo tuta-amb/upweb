@@ -50,7 +50,10 @@ test("detects viewer inputs without redeploying for extension-only changes", (t)
   put("yarn.lock", lock("2.5.8", "2", "updated font checksum"));
   const font = commit();
   assert.equal(changed(replay, font), "true");
+  put("package.json", JSON.stringify({ ...JSON.parse(manifest("2.5.8", "2")), version: "1.0.1" }));
+  const release = commit();
+  assert.equal(changed(font, release), "true", "the viewer menu shows the package version");
   put("tests/replay-reload-browser.mjs", "correct replay browser fixture");
   const fixture = commit();
-  assert.equal(changed(font, fixture), "true", "retest and publish the viewer after fixes to its replay gate");
+  assert.equal(changed(release, fixture), "true", "retest and publish the viewer after fixes to its replay gate");
 });

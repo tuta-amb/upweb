@@ -33,6 +33,7 @@
           <button class="header-control archive-brand" id="archive-menu-button" type="button" aria-expanded="false" aria-controls="archive-menu-panel">{{copy:viewer.header.brand}} <svg class="archive-icon chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg></button>
           <div class="header-panel" id="archive-menu-panel" hidden>
             <a id="archive-home" href="#">{{copy:viewer.header.homeLink}}</a>
+            <p id="build-version"><span>{{copy:viewer.header.brand}} {{build:version}} ({{build:commit}})</span><span>ReplayWeb.page {{build:replayWebPage}}</span></p>
           </div>
         </div>
         <span id="archive-title"></span>
