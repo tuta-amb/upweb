@@ -2,6 +2,9 @@ main {
   max-inline-size: 78rem;
   margin-inline: auto;
 }
+#build-footer { max-inline-size: 78rem; margin: 24px auto 0; padding: 0 16px 16px; opacity: .6; font-size: 11px; line-height: 1.5; }
+/* Front page only: every other view hides the intro. */
+body:has(#intro[hidden]) #build-footer { display: none; }
 #intro {
   border: 0;
   max-inline-size: 48rem;

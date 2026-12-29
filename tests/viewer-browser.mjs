@@ -293,6 +293,7 @@ try {
   assert.equal(await downloadLink.count(), 0);
   assert.equal(await blockLink.count(), 0);
   assert.equal(await page.locator("#archive-arena").getAttribute("href"), null);
+  assert.match(await page.locator("#build-footer").innerText(), /^rwp-na \d+\.\d+\.\d+ \([0-9a-f]{7,}\) · ReplayWeb\.page \d+\.\d+\.\d+$/);
   await page.screenshot({ path: `${fixture}/viewer-landing.png` });
   const open = page.getByLabel(STRINGS.viewer.archive.openForm.inputLabel);
   await open.fill("https://www.are.na/fixture/_-notes");
@@ -337,6 +338,7 @@ try {
   const quickOpen = page.getByRole("button", { name: STRINGS.viewer.archive.quickOpenMenu, exact: true });
   await menu.click();
   assert.equal(await page.locator("#archive-menu-panel a:visible").count(), 3);
+  assert.equal(await page.locator("#build-footer").isVisible(), false);
   assert.match(await page.locator("#build-version").innerText(), /^rwp-na \d+\.\d+\.\d+ \([0-9a-f]{7,}\)\s+ReplayWeb\.page \d+\.\d+\.\d+$/);
   await page.keyboard.press("Escape");
   assert.equal(await menu.getAttribute("aria-expanded"), "false");
